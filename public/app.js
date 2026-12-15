@@ -1,0 +1,252 @@
+"use strict";
+
+const el = (id) => document.getElementById(id);
+const labels = {
+  confirmed: "Confirmat", disputed: "Contestat", contradicted: "Contrazis oficial", unverified: "Neverificat",
+};
+const stances = {support: "Susține", deny: "Dezminte", mention: "Menționează"};
+const time = new Intl.DateTimeFormat("ro-RO", {
+  timeZone: "Europe/Bucharest", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+});
+let dashboard, map, polygon, area, markers, counties;
+let tick = 30000;
+
+function node(tag, content = "", className = "") {
+  const n = document.createElement(tag);
+  if (content) n.textContent = content;
+  if (className) n.className = className;
+  return n;
+}
+
+function sourceLink(text, url) {
+  const a = node("a", text);
+  a.href = url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
+}
+
+function badge(status) {
+  return node("span", labels[status], "badge " + status);
+}
+
+function stamp(item) {
+  return item.published ? "Publicat: " + time.format(new Date(item.published))
+    : "Consultat: " + time.format(new Date(item.observed));
+}
+
+function claimLink(row, text) {
+  const a = node("a", text);
+  a.href = "#claim-" + row.id;
+  a.addEventListener("click", () => {
+    if (el("filter").value !== "all") {
+      el("filter").value = "all";
+      renderRecords();
+    }
+    const detail = el("claim-" + row.id);
+    if (detail) detail.open = true;
+  });
+  return a;
+}
+
+function renderRecords() {
+  if (!dashboard) return;
+  const status = el("filter").value;
+  const claims = dashboard.claims.filter((row) => status === "all" || row.status === status);
+  const articles = dashboard.articles.filter((row) => status === "all" || row.status === status);
+  const byId = new Map(dashboard.claims.map((row) => [row.id, row]));
+  const claimNodes = claims.map((row) => {
+    const item = node("details", "", "record");
+    item.id = "claim-" + row.id;
+    const headline = node("summary");
+    headline.append(badge(row.status), node("strong", row.text));
+    item.append(headline, node("p", row.reason));
+    const citations = node("ul");
+    for (const evidence of row.evidence) {
+      const li = node("li");
+      li.append(sourceLink(evidence.source, evidence.url), node("span",
+        " · " + stances[evidence.position] + " · " + (evidence.role === "official" ? "Oficial · " : "") + stamp(evidence)));
+      citations.append(li);
+    }
+    item.append(citations);
+    return item;
+  });
+  const articleNodes = articles.map((item) => {
+    const article = node("article", "", "record");
+    const heading = node("div", "", "article-head");
+    heading.append(badge(item.status), sourceLink(item.title, item.url));
+    article.append(heading, node("p", item.source + " · " + stamp(item), "fine"));
+    if (!item.checks.length) {
+      article.append(node("p", "Nu am identificat o afirmație verificabilă de tipul urmărit.", "fine"));
+    } else {
+      const checks = node("ul");
+      for (const check of item.checks) {
+        const row = byId.get(check.id);
+        const line = node("li");
+        line.append(claimLink(row, row.text), node("span", " · " + stances[check.position] + " · " + labels[check.status]));
+        checks.append(line);
+      }
+      article.append(checks);
+    }
+    return article;
+  });
+  el("claims").replaceChildren(...(claimNodes.length ? claimNodes : [node("p", "Nicio afirmație în această selecție.", "fine")]));
+  el("articles").replaceChildren(...(articleNodes.length ? articleNodes : [node("p", "Niciun articol în această selecție.", "fine")]));
+  el("article-count").textContent = articles.length + " / " + dashboard.articles.length;
+}
+
+function render() {
+  const byId = new Map(dashboard.claims.map((row) => [row.id, row]));
+  const facts = dashboard.narrative.map((row) => {
+    const card = node("div", "", "fact");
+    card.append(node("p", row.text));
+    const links = node("div", "", "chips");
+    for (const id of row.claim_ids) links.append(claimLink(byId.get(id), byId.get(id).name));
+    card.append(links);
+    return card;
+  });
+  el("narrative").replaceChildren(...(facts.length ? facts : [node("p", dashboard.updated
+    ? "Nu sunt încă suficiente dovezi pentru o sinteză confirmată."
+    : "Se colectează primele relatări.", "fine")]));
+  el("event-day").textContent = dashboard.day || "Dată neconfirmată";
+  el("refreshed").textContent = dashboard.updated ? "Actualizat " + time.format(new Date(dashboard.updated)) : "Se colectează datele";
+  el("border").replaceChildren(...dashboard.border.map((row) => {
+    const li = node("li");
+    li.append(sourceLink(row.name, row.url), node("small",
+      (row.accessible ? "Pagină accesibilă" : "Pagină indisponibilă la colectare") + " · " + time.format(new Date(row.checked))));
+    return li;
+  }));
+  el("health").replaceChildren(...dashboard.health.map((row) => {
+    const card = node("div", "", "health");
+    const state = {ok: "Accesibilă", cached: "Date din cache", unavailable: "Indisponibilă"}[row.state];
+    card.append(sourceLink(row.name, row.url), node("span", state, "health-state " + row.state),
+      node("small", row.items + " rezultate · verificat " + time.format(new Date(row.checked))));
+    if (row.last_success && row.state !== "ok") {
+      card.append(node("small", "Ultimul succes: " + time.format(new Date(row.last_success))));
+    }
+    if (row.error) card.append(node("small", row.error));
+    return card;
+  }));
+  renderRecords();
+  renderMap();
+}
+
+function layerVisibility() {
+  if (!map) return;
+  for (const [box, layer] of [["pins", markers], ["zones", area]]) {
+    if (!layer) continue;
+    if (el(box).checked) layer.addTo(map);
+    else map.removeLayer(layer);
+  }
+}
+
+function renderMap() {
+  if (!map || !counties || !dashboard) return;
+  polygon?.remove();
+  const active = new Map(dashboard.alert_counties.map((row) => [row.county, row]));
+  polygon = L.geoJSON(counties, {
+    style: (feature) => {
+      const row = active.get(feature.properties.code);
+      const color = !row ? "#4e675e" : row.status === "confirmed" ? "#b83828" : "#9d6018";
+      return {color, weight: row ? 1.5 : 0.65, opacity: 0.78, fillColor: color, fillOpacity: row ? 0.37 : 0.025};
+    },
+    onEachFeature: (feature, layer) => {
+      const row = active.get(feature.properties.code);
+      const popup = node("div");
+      popup.append(node("strong", row?.name || feature.properties.name));
+      popup.append(node("p", row ? row.reason : "Nu avem dovezi de transmitere pentru această dată."));
+      if (row) popup.append(claimLink(row, "Verifică dovezile"));
+      layer.bindPopup(popup);
+    },
+  }).addTo(map);
+  markers.clearLayers();
+  const seen = new Map();
+  for (const item of dashboard.articles) {
+    for (const spot of item.markers) {
+      const key = spot.point.join(",");
+      if (!seen.has(key)) seen.set(key, {spot, items: []});
+      seen.get(key).items.push(item);
+    }
+  }
+  for (const {spot, items} of seen.values()) {
+    const popup = node("div", "", "map-popup");
+    popup.append(node("strong", spot.label + " · " + items.length + (items.length === 1 ? " sursă" : " surse")));
+    for (const item of items) {
+      const line = node("p");
+      line.append(sourceLink(item.source + " — " + item.title, item.url), node("small", stamp(item)));
+      popup.append(line);
+    }
+    L.marker(spot.point, {
+      icon: L.divIcon({className: "marker", html: String(items.length), iconSize: [26, 26], iconAnchor: [13, 13]}),
+      title: spot.label, alt: "Articole pentru " + spot.label,
+    }).bindPopup(popup).addTo(markers);
+  }
+}
+
+async function geo(path) {
+  const response = await fetch("/assets/" + path);
+  if (!response.ok) throw new Error("Geometrie indisponibilă");
+  return response.json();
+}
+
+async function startMap() {
+  try {
+    if (!window.L) throw new Error("Leaflet indisponibil");
+    const [judete, border, context] = await Promise.all([
+      geo("counties.geojson"), geo("border-zone.geojson"), geo("region.geojson"),
+    ]);
+    counties = judete;
+    el("map-empty").remove();
+    map = L.map("map", {scrollWheelZoom: false, zoomSnap: 0.25, minZoom: 5, maxZoom: 10, maxBounds: [[37, 13], [53, 37]]});
+    map.fitBounds([[43.5, 19.8], [48.85, 30.95]], {padding: [16, 12]});
+    L.geoJSON(context, {
+      attribution: "Natural Earth",
+      interactive: false,
+      style: {color: "#b5b8a6", weight: 1, fillColor: "#f1efe4", fillOpacity: 1},
+    }).addTo(map);
+    for (const [name, point] of [
+      ["UCRAINA", [48.72, 25.70]], ["R. MOLDOVA", [47.10, 29.29]], ["UNGARIA", [46.77, 20.62]],
+      ["BULGARIA", [43.30, 25.04]], ["SERBIA", [44.02, 21.96]], ["MAREA NEAGRĂ", [44.44, 30.24]],
+    ]) {
+      L.marker(point, {
+        icon: L.divIcon({className: "map-label", html: name, iconSize: [96, 14], iconAnchor: [48, 7]}),
+        interactive: false, keyboard: false, zIndexOffset: -1000,
+      }).addTo(map);
+    }
+    area = L.geoJSON(border, {
+      interactive: false, style: {color: "#268d91", weight: 1.1, dashArray: "6 5", fillOpacity: 0.12},
+    });
+    markers = L.layerGroup();
+    layerVisibility();
+    renderMap();
+  } catch {
+    if (el("map-empty")) el("map-empty").textContent = "Harta este momentan indisponibilă; verificările rămân accesibile.";
+    else el("map").prepend(node("span", "Harta este momentan indisponibilă.", "map-error"));
+  }
+}
+
+async function refresh() {
+  try {
+    const response = await fetch("/api/dashboard", {cache: "no-store"});
+    if (!response.ok) throw new Error("Date indisponibile");
+    const data = await response.json();
+    if (!dashboard || dashboard.updated !== data.updated) {
+      dashboard = data;
+      render();
+    } else {
+      el("refreshed").textContent = data.updated ? "Actualizat " + time.format(new Date(data.updated)) : "Se colectează datele";
+    }
+    tick = data.updated ? 30000 : 5000;
+  } catch {
+    el("refreshed").textContent = dashboard?.updated
+      ? "Date din " + time.format(new Date(dashboard.updated)) + " · conexiune întreruptă" : "Conexiune întreruptă";
+  } finally {
+    window.setTimeout(refresh, tick);
+  }
+}
+
+el("filter").addEventListener("change", renderRecords);
+el("pins").addEventListener("change", layerVisibility);
+el("zones").addEventListener("change", layerVisibility);
+startMap();
+refresh();

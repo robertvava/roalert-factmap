@@ -1,0 +1,2 @@
+pyproj>=3,<4
+shapely>=2,<3
