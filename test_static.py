@@ -25,7 +25,7 @@ class StaticBuildTests(unittest.TestCase):
             index = BeautifulSoup((output / "index.html").read_text(), "html.parser")
             self.assertEqual(index.body["data-mode"], "static")
             self.assertIsNone(index.select_one("[data-api-only]"))
-        self.assertIsNotNone(index.select_one("#aircraft-list"))
+            self.assertIsNotNone(index.select_one("#aircraft-list"))
             self.assertEqual(index.select_one(".brand")["href"], "./")
             self.assertEqual({path.name for path in (output / "data").iterdir()},
                              {"dashboard.json", "border.json"})
