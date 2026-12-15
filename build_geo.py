@@ -21,6 +21,14 @@ COUNTRIES = (
     "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/"
     "geojson/ne_50m_admin_0_countries.geojson"
 )
+ADMIN1 = (
+    "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/"
+    "geojson/ne_10m_admin_1_states_provinces.geojson"
+)
+OBLASTS = {
+    "UA-51": "Odesa", "UA-77": "Cernăuți", "UA-21": "Transcarpatia",
+    "UA-26": "Ivano-Frankivsk", "UA-05": "Vinița",
+}
 
 
 def download(url):
@@ -77,6 +85,23 @@ def main():
         if not geo.is_empty:
             context.append(feature(geo.simplify(0.02), {"name": item["properties"]["NAME"]}))
     save("region.geojson", context)
+    regions = download(ADMIN1)
+    save("oblasts.geojson", [
+        feature(shape(item["geometry"]).simplify(0.009, preserve_topology=True),
+                {"code": code, "name": OBLASTS[code]})
+        for item in regions if (code := item["properties"]["iso_3166_2"]) in OBLASTS
+    ])
+    coverage = unary_union([shape(item["geometry"]).buffer(0) for item in bands])
+    districts = [{"code": item["properties"]["iso_3166_2"], "name": item["properties"]["name"],
+                  "geometry": item["geometry"]} for item in regions if item["properties"]["adm0_a3"] == "MDA"]
+    districts.extend({**item["properties"], "geometry": item["geometry"]} for item in counties)
+    points = []
+    for item in districts:
+        clipped = shape(item["geometry"]).buffer(0).intersection(coverage)
+        if clipped.is_empty:
+            continue
+        points.append(feature(clipped.representative_point(), {"code": item["code"], "name": item["name"]}))
+    save("border-centers.geojson", points)
 
 
 if __name__ == "__main__":

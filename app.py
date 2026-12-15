@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from border import CIVIL_REFRESH, HISTORY_REFRESH, BorderDashboard
 from fusion import assemble, extract
 from sources import BORDER_OFFICIAL, LOCAL, SOURCES, UTC, collect, read_official_post, request
 
@@ -83,23 +84,30 @@ class Dashboard:
 
 
 dashboard = Dashboard()
+border_dashboard = BorderDashboard()
 
 
-async def periodic():
+async def periodic(refresh, interval):
     while True:
-        await asyncio.to_thread(dashboard.refresh)
-        await asyncio.sleep(INTERVAL)
+        await asyncio.to_thread(refresh)
+        await asyncio.sleep(interval)
 
 
 @asynccontextmanager
 async def lifespan(_app):
-    worker = asyncio.create_task(periodic())
+    workers = (
+        asyncio.create_task(periodic(dashboard.refresh, INTERVAL)),
+        asyncio.create_task(periodic(border_dashboard.refresh_alerts, CIVIL_REFRESH)),
+        asyncio.create_task(periodic(border_dashboard.refresh_history, HISTORY_REFRESH)),
+    )
     try:
         yield
     finally:
-        worker.cancel()
-        with suppress(asyncio.CancelledError):
-            await worker
+        for worker in workers:
+            worker.cancel()
+        for worker in workers:
+            with suppress(asyncio.CancelledError):
+                await worker
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -114,3 +122,8 @@ def index():
 @app.get("/api/dashboard")
 def snapshot():
     return JSONResponse(dashboard.snapshot, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/border")
+def border_snapshot():
+    return JSONResponse(border_dashboard.snapshot(), headers={"Cache-Control": "no-store"})

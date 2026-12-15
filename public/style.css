@@ -62,6 +62,16 @@ small, .map-popup small { display: block; color: var(--muted); font-size: .75rem
 .border-info p, .border-info ul { font-size: .81rem; }
 .border-info ul { margin: 0; padding-left: 16px; }
 .border-info li + li { margin-top: 5px; }
+.border-info h4 { font-size: .8rem; margin: 10px 0 4px; }
+.border-info .oblast-status { padding-left: 0; list-style: none; }
+.oblast-status li { display: flex; align-items: baseline; gap: 7px; margin-top: 0; }
+.oblast-dot { color: #56615d; }
+.oblast-dot.active { color: #99286c; }
+.oblast-dot.inactive { color: #226b63; }
+.border-details { font-size: .8rem; margin-top: 8px; }
+.border-details summary { cursor: pointer; }
+.border-details p, .border-details ul { margin-top: 5px; }
+.history-marker { background: #365e79; }
 .records { margin-top: 16px; }
 .records > h3 { margin-top: 18px; }
 .filter { font-size: .8rem; display: flex; align-items: center; gap: 7px; }

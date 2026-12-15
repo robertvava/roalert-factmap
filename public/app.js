@@ -9,7 +9,12 @@ const time = new Intl.DateTimeFormat("ro-RO", {
   timeZone: "Europe/Bucharest", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
 });
 let dashboard, map, polygon, area, markers, counties;
+let borderData, oblasts, oblastLayer, reportLayer;
 let tick = 30000;
+const oblastNames = {
+  "UA-51": "Odesa", "UA-77": "Cernăuți", "UA-21": "Transcarpatia",
+  "UA-26": "Ivano-Frankivsk", "UA-05": "Vinița",
+};
 
 function node(tag, content = "", className = "") {
   const n = document.createElement(tag);
@@ -132,12 +137,99 @@ function render() {
 }
 
 function layerVisibility() {
+  el("border-live").hidden = !el("zones").checked;
   if (!map) return;
-  for (const [box, layer] of [["pins", markers], ["zones", area]]) {
+  for (const [box, layer] of [["pins", markers], ["zones", area], ["zones", oblastLayer], ["zones", reportLayer]]) {
     if (!layer) continue;
     if (el(box).checked) layer.addTo(map);
     else map.removeLayer(layer);
   }
+}
+
+function oblastLabel(alert) {
+  if (!alert) return "Stare necunoscută";
+  if (!alert.active) return "Nicio alertă activă în flux";
+  return alert.type + (alert.started ? " · început raportat " + time.format(new Date(alert.started)) : " · oră de început indisponibilă");
+}
+
+function borderHealth(row) {
+  const state = {
+    ok: "Accesibilă", partial: "Date parțiale", cached: "Date din cache", unavailable: "Indisponibilă",
+  }[row.state];
+  const content = node("span");
+  content.append(sourceLink(row.name, row.url), node("span", " · " + state));
+  if (row.updated) content.append(node("span", " · date din " + time.format(new Date(row.updated))));
+  if (row.checked) content.append(node("small", "Verificat " + time.format(new Date(row.checked)) + (row.error ? " · " + row.error : "")));
+  return content;
+}
+
+function renderBorder() {
+  if (!borderData) return;
+  const {alerts, feed, reports, sources} = borderData;
+  el("oblast-status").replaceChildren(...Object.entries(oblastNames).map(([code, name]) => {
+    const item = node("li");
+    const alert = alerts[code];
+    const dot = node("span", "●", "oblast-dot " + (alert ? alert.active ? "active" : "inactive" : ""));
+    dot.setAttribute("aria-hidden", "true");
+    item.append(dot, node("strong", name), node("span", oblastLabel(alert)));
+    return item;
+  }));
+  el("feed-health").replaceChildren(...(feed.name ? [borderHealth(feed)] : [node("span", "Se verifică sursa alertelor.")]));
+  el("report-count").textContent = "(" + reports.length + ")";
+  el("border-reports").replaceChildren(...(reports.length ? reports.map((report) => {
+    const item = node("li");
+    item.append(sourceLink(report.source, report.url), node("span", " · " + report.day + " · " +
+      report.markers.map((spot) => spot.name).join(", ")));
+    return item;
+  }) : [node("li", sources.length ? "Niciun comunicat eligibil disponibil." : "Se verifică arhivele oficiale.")]));
+  el("border-health").replaceChildren(...sources.map((row) => {
+    const item = node("li");
+    item.append(borderHealth(row));
+    return item;
+  }));
+  renderBorderMap();
+}
+
+function renderBorderMap() {
+  if (!map || !borderData) return;
+  oblastLayer?.remove();
+  oblastLayer = L.geoJSON(oblasts, {
+    style: (feature) => {
+      const alert = borderData.alerts[feature.properties.code];
+      const color = !alert ? "#636a68" : alert.active ? "#99286c" : "#226b63";
+      return {color, weight: 1.1, fillOpacity: alert?.active ? 0.48 : 0.16, dashArray: alert ? null : "4 4"};
+    },
+    onEachFeature: (feature, layer) => {
+      const popup = node("div");
+      const alert = borderData.alerts[feature.properties.code];
+      popup.append(node("strong", feature.properties.name), node("p", oblastLabel(alert)));
+      if (borderData.feed.name) popup.append(borderHealth(borderData.feed));
+      layer.bindPopup(popup);
+    },
+  });
+  reportLayer.clearLayers();
+  const nearby = new Map();
+  for (const report of borderData.reports) {
+    for (const spot of report.markers) {
+      const key = spot.point.join(",");
+      if (!nearby.has(key)) nearby.set(key, {spot, entries: []});
+      nearby.get(key).entries.push(report);
+    }
+  }
+  for (const {spot, entries} of nearby.values()) {
+    const popup = node("div", "", "map-popup");
+    popup.append(node("strong", spot.name + " · incidente încheiate"));
+    for (const item of entries) {
+      const line = node("p");
+      line.append(sourceLink(item.title, item.url), node("small", item.source + " · " + item.day));
+      popup.append(line);
+    }
+    L.marker(spot.point, {
+      icon: L.divIcon({className: "marker history-marker", html: "i", iconSize: [23, 23], iconAnchor: [11, 11]}),
+      title: "Comunicate · " + spot.name,
+    }).bindPopup(popup).addTo(reportLayer);
+  }
+  layerVisibility();
 }
 
 function renderMap() {
@@ -192,10 +284,11 @@ async function geo(path) {
 async function startMap() {
   try {
     if (!window.L) throw new Error("Leaflet indisponibil");
-    const [judete, border, context] = await Promise.all([
-      geo("counties.geojson"), geo("border-zone.geojson"), geo("region.geojson"),
+    const [judete, border, context, provinces] = await Promise.all([
+      geo("counties.geojson"), geo("border-zone.geojson"), geo("region.geojson"), geo("oblasts.geojson"),
     ]);
     counties = judete;
+    oblasts = provinces;
     el("map-empty").remove();
     map = L.map("map", {scrollWheelZoom: false, zoomSnap: 0.25, minZoom: 5, maxZoom: 10, maxBounds: [[37, 13], [53, 37]]});
     map.fitBounds([[43.5, 19.8], [48.85, 30.95]], {padding: [16, 12]});
@@ -217,11 +310,37 @@ async function startMap() {
       interactive: false, style: {color: "#268d91", weight: 1.1, dashArray: "6 5", fillOpacity: 0.12},
     });
     markers = L.layerGroup();
+    reportLayer = L.layerGroup();
     layerVisibility();
+    renderBorderMap();
     renderMap();
   } catch {
     if (el("map-empty")) el("map-empty").textContent = "Harta este momentan indisponibilă; verificările rămân accesibile.";
     else el("map").prepend(node("span", "Harta este momentan indisponibilă.", "map-error"));
+  }
+}
+
+async function refreshBorder() {
+  try {
+    const response = await fetch("/api/border", {cache: "no-store"});
+    if (!response.ok) throw new Error("Flux indisponibil");
+    const data = await response.json();
+    if (JSON.stringify(data) !== JSON.stringify(borderData)) {
+      borderData = data;
+      renderBorder();
+    }
+  } catch {
+    if (borderData) {
+      borderData = {
+        ...borderData, alerts: {},
+        feed: {...borderData.feed, state: "unavailable", error: "Conexiune întreruptă; starea alertelor este necunoscută."},
+      };
+      renderBorder();
+    } else {
+      el("feed-health").textContent = "Nu se poate verifica starea alertelor.";
+    }
+  } finally {
+    window.setTimeout(refreshBorder, 30000);
   }
 }
 
@@ -250,3 +369,4 @@ el("pins").addEventListener("change", layerVisibility);
 el("zones").addEventListener("change", layerVisibility);
 startMap();
 refresh();
+refreshBorder();
