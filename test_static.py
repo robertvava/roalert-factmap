@@ -28,7 +28,7 @@ class StaticBuildTests(unittest.TestCase):
             self.assertIsNotNone(index.select_one("#aircraft-list"))
             self.assertEqual(index.select_one(".brand")["href"], "./")
             self.assertEqual({path.name for path in (output / "data").iterdir()},
-                             {"dashboard.json", "border.json"})
+                             {"dashboard.json", "border.json", "aircraft.json"})
             self.assertTrue((output / ".nojekyll").exists())
             self.assertTrue((output / "assets" / "oblasts.geojson").exists())
             self.assertEqual(json.loads((output / "data" / "dashboard.json").read_text())["updated"],
