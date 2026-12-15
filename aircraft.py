@@ -14,11 +14,14 @@ FEEDS = (
 )
 REFRESH = 45
 STALE_POSITION = 120
-ZONE = Path(__file__).parent / "public" / "border-zone.geojson"
+PUBLIC = Path(__file__).parent / "public"
+COUNTRIES = {"Romania", "Bulgaria"}
 
 
 def load_zone():
-    features = json.loads(ZONE.read_text())["features"]
+    features = json.loads((PUBLIC / "border-zone.geojson").read_text())["features"]
+    features += [f for f in json.loads((PUBLIC / "region.geojson").read_text())["features"]
+                 if f["properties"].get("name") in COUNTRIES]
     return prep(unary_union([shape(f["geometry"]) for f in features]))
 
 
