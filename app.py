@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from aircraft import REFRESH as AIRCRAFT_REFRESH, AircraftDashboard
 from border import CIVIL_REFRESH, HISTORY_REFRESH, BorderDashboard
 from fusion import assemble, extract
 from sources import BORDER_OFFICIAL, LOCAL, SOURCES, UTC, collect, read_official_post, request
@@ -85,6 +86,7 @@ class Dashboard:
 
 dashboard = Dashboard()
 border_dashboard = BorderDashboard()
+aircraft_dashboard = AircraftDashboard()
 
 
 async def periodic(refresh, interval):
@@ -99,6 +101,7 @@ async def lifespan(_app):
         asyncio.create_task(periodic(dashboard.refresh, INTERVAL)),
         asyncio.create_task(periodic(border_dashboard.refresh_alerts, CIVIL_REFRESH)),
         asyncio.create_task(periodic(border_dashboard.refresh_history, HISTORY_REFRESH)),
+        asyncio.create_task(periodic(aircraft_dashboard.refresh, AIRCRAFT_REFRESH)),
     )
     try:
         yield
@@ -127,3 +130,8 @@ def snapshot():
 @app.get("/api/border")
 def border_snapshot():
     return JSONResponse(border_dashboard.snapshot(), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/aircraft")
+def aircraft_snapshot():
+    return JSONResponse(aircraft_dashboard.snapshot(), headers={"Cache-Control": "no-store"})

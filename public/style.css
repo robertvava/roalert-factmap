@@ -101,3 +101,5 @@ footer { padding: 12px 0 20px; color: var(--muted); font-size: .75rem; }
   .mast nav { order: 3; flex-basis: 100%; }
   .article-head { flex-wrap: wrap; }
 }
+
+.aircraft-marker span { display: block; font-size: 18px; line-height: 22px; text-align: center; color: #1d3f8f; text-shadow: 0 0 2px #fff, 0 0 2px #fff; }

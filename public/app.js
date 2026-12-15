@@ -9,7 +9,7 @@ const time = new Intl.DateTimeFormat("ro-RO", {
   timeZone: "Europe/Bucharest", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
 });
 let dashboard, map, polygon, area, markers, counties;
-let borderData, oblasts, oblastLayer, reportLayer;
+let borderData, oblasts, oblastLayer, reportLayer, aircraftData, aircraftLayer;
 let tick = 30000;
 const oblastNames = {
   "UA-51": "Odesa", "UA-77": "Cernăuți", "UA-21": "Transcarpatia",
@@ -139,7 +139,7 @@ function render() {
 function layerVisibility() {
   el("border-live").hidden = !el("zones").checked;
   if (!map) return;
-  for (const [box, layer] of [["pins", markers], ["zones", area], ["zones", oblastLayer], ["zones", reportLayer]]) {
+  for (const [box, layer] of [["pins", markers], ["zones", area], ["zones", oblastLayer], ["zones", reportLayer], ["planes", aircraftLayer]]) {
     if (!layer) continue;
     if (el(box).checked) layer.addTo(map);
     else map.removeLayer(layer);
@@ -311,8 +311,10 @@ async function startMap() {
     });
     markers = L.layerGroup();
     reportLayer = L.layerGroup();
+    aircraftLayer = L.layerGroup();
     layerVisibility();
     renderBorderMap();
+    renderAircraft();
     renderMap();
   } catch {
     if (el("map-empty")) el("map-empty").textContent = "Harta este momentan indisponibilă; verificările rămân accesibile.";
@@ -367,6 +369,52 @@ async function refresh() {
 el("filter").addEventListener("change", renderRecords);
 el("pins").addEventListener("change", layerVisibility);
 el("zones").addEventListener("change", layerVisibility);
+el("planes").addEventListener("change", layerVisibility);
 startMap();
 refresh();
 refreshBorder();
+refreshAircraft();
+
+function aircraftLabel(ac) {
+  const parts = [ac.type || "tip necunoscut"];
+  if (ac.altitude_ft != null) parts.push(ac.altitude_ft === "ground" ? "la sol" : ac.altitude_ft + " ft");
+  if (ac.speed_kt != null) parts.push(Math.round(ac.speed_kt) + " kt");
+  if (ac.track != null) parts.push("direcție " + Math.round(ac.track) + "°");
+  parts.push("văzut " + time.format(new Date(ac.last_seen)));
+  return parts.join(" · ");
+}
+
+function renderAircraft() {
+  if (!aircraftData) return;
+  const {aircraft, feed} = aircraftData;
+  el("aircraft-list").replaceChildren(...(aircraft.length ? aircraft.map((ac) => {
+    const item = node("li");
+    item.append(node("strong", ac.callsign || ac.registration || ac.hex), node("span", aircraftLabel(ac)));
+    return item;
+  }) : [node("li", feed.state === "ok" ? "Nicio aeronavă militară cu ADS-B public în zonă acum." : "Stare necunoscută.")]));
+  el("aircraft-health").replaceChildren(feed.name ? borderHealth(feed) : node("span", "Se verifică sursa ADS-B."));
+  if (!map || !aircraftLayer) return;
+  aircraftLayer.clearLayers();
+  for (const ac of aircraft) {
+    const popup = node("div", "", "map-popup");
+    popup.append(node("strong", (ac.callsign || ac.hex) + (ac.registration ? " · " + ac.registration : "")),
+      node("p", aircraftLabel(ac)), node("small", "Sursă: " + ac.source + " (ADS-B public)"));
+    L.marker([ac.lat, ac.lon], {
+      icon: L.divIcon({className: "aircraft-marker",
+        html: `<span style="transform:rotate(${ac.track || 0}deg)">✈</span>`, iconSize: [22, 22], iconAnchor: [11, 11]}),
+      title: ac.callsign || ac.hex,
+    }).bindPopup(popup).addTo(aircraftLayer);
+  }
+}
+
+async function refreshAircraft() {
+  try {
+    const response = await fetch("/api/aircraft", {cache: "no-store"});
+    if (!response.ok) throw new Error("Flux indisponibil");
+    aircraftData = await response.json();
+  } catch {
+    aircraftData = {aircraft: [], feed: {name: "ADS-B", state: "unavailable", error: "Conexiune întreruptă."}};
+  }
+  renderAircraft();
+  window.setTimeout(refreshAircraft, 30000);
+}
