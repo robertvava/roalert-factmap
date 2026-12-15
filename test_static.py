@@ -12,11 +12,12 @@ from build_static import build
 class StaticBuildTests(unittest.TestCase):
     def test_writes_civil_snapshots_and_subpath_safe_public_files(self):
         with (TemporaryDirectory() as scratch, patch("build_static.Dashboard") as dashboard,
-              patch("build_static.BorderDashboard") as border):
+              patch("build_static.BorderDashboard") as border, patch("build_static.AircraftDashboard") as aircraft):
             dashboard.return_value.snapshot = {"articles": [], "updated": "2026-12-15T20:00:00+00:00"}
             border.return_value.snapshot.return_value = {
                 "reports": [], "feed": {"updated": "2026-12-15T19:59:00+00:00", "state": "ok"},
             }
+            aircraft.return_value.snapshot.return_value = {"aircraft": [], "feed": {"state": "pending"}}
             output = Path(scratch) / "dist"
             build(output)
             dashboard.return_value.refresh.assert_called_once()
@@ -31,6 +32,7 @@ class StaticBuildTests(unittest.TestCase):
                              {"dashboard.json", "border.json", "aircraft.json"})
             self.assertTrue((output / ".nojekyll").exists())
             self.assertTrue((output / "assets" / "oblasts.geojson").exists())
+            self.assertTrue((output / "assets" / "bulgaria-oblasts.geojson").exists())
             self.assertEqual(json.loads((output / "data" / "dashboard.json").read_text())["updated"],
                              "2026-12-15T20:00:00+00:00")
             self.assertEqual(json.loads((output / "data" / "border.json").read_text())["valid_until"],

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from app import Dashboard
 from fusion import assemble, extract
-from sources import Article, Source, entries, official_profile
+from sources import SOURCES, Article, Source, clean_url, entries, official_profile, read_article, relevant
 
 NOW = datetime(2026, 12, 15, 19, tzinfo=timezone.utc)
 DAY = NOW.date()
@@ -55,6 +55,39 @@ class VerificationTests(unittest.TestCase):
         evidence, _ = extract(report)
         self.assertEqual([e.stance for e in evidence], ["deny"])
 
+    def test_separates_first_balloon_radar_loss_exit_and_possible_destinations(self):
+        items = [
+            article("media", "Ministerul Apărării a anunțat că primul balon a dispărut de pe radare în Dolj. "
+                             "Primul balon a părăsit România, potrivit MApN. "
+                             "Primul balon ar fi intrat în Serbia. Al doilea balon a intrat în Bulgaria."),
+            article("another", "Primul balon a dispărut de pe radare în Dolj. "
+                               "Alertele au încetat, anunță Ministerul Apărării Naționale."),
+        ]
+        result = assemble(items, DAY)
+        self.assertEqual({c["id"]: c["status"] for c in result["claims"]},
+                         {"lost:RO": "confirmed", "exit:RO": "unverified", "entry:RS": "unverified"})
+        self.assertEqual(result["alert_counties"], [])
+        self.assertEqual(result["narrative"][0]["claim_ids"], ["lost:RO"])
+        evidence, _ = extract(article("report", "Primul balon a dispărut din spațiul aerian al României."))
+        self.assertEqual([(e.key, e.stance) for e in evidence], [(("exit", "RO"), "mention")])
+        evidence, _ = extract(article("report", "The first balloon left Ukraine and entered Romanian airspace."))
+        self.assertEqual(evidence, [])
+        evidence, _ = extract(article("report", "Първият балон напусна Румъния."))
+        self.assertEqual([(e.key, e.stance) for e in evidence], [(("exit", "RO"), "support")])
+
+    def test_bulgarian_official_denial_overrides_report_and_pin_is_not_alert(self):
+        report = article("media", "The first balloon entered Bulgarian airspace. Във Варна има реакции.")
+        official = article("mod", "Балонът не е навлязъл в българското въздушно пространство.", "official")
+        result = assemble([report, official], DAY)
+        claim, = result["claims"]
+        self.assertEqual((claim["id"], claim["status"], claim["winner"]), ("entry:BG", "contradicted", "deny"))
+        self.assertIsNone(claim["county"])
+        self.assertEqual(result["alert_counties"], [])
+        self.assertEqual(result["articles"][0]["markers"], [{"label": "Варна", "point": [43.214, 27.914]}])
+        uncertain = article("other", "Няма данни балонът да е навлязъл в България.", "official")
+        claim, = assemble([uncertain], DAY)["claims"]
+        self.assertEqual((claim["status"], claim["evidence"][0]["position"]), ("unverified", "mention"))
+
     def test_rss_filters_and_keeps_source_timestamp(self):
         feed = b"""<rss><channel><item><title>Mesaje RO-Alert in Cluj</title>
         <link>https://news.example/alert</link><pubDate>Tue, 15 Dec 2026 19:00:00 GMT</pubDate>
@@ -63,6 +96,25 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(row[:3], ("https://news.example/alert", "Mesaje RO-Alert in Cluj", NOW))
         self.assertEqual(official_profile("https://www.facebook.com/ministeruldeinterne/posts/123"), "MAI")
         self.assertIsNone(official_profile("https://unknown.example/ministeruldeinterne/posts/123"))
+
+    def test_regional_source_matching_and_bulgarian_defence_cards(self):
+        self.assertTrue(relevant("Неидентифициран обект в румънското въздушно пространство", True))
+        self.assertTrue(relevant("A balloon from Romania", True))
+        self.assertFalse(relevant("Нов мост между България и Румъния", True))
+        mod = next(s for s in SOURCES if s.url == "https://www.mod.bg/news")
+        cards = """<div id="newsContainer"><div onclick="location.href='/news42'">
+        <div class="card-body"><p>15/12/2026 21:00</p><h4 class="card-title">Балон от Румъния</h4></div>
+        </div></div>"""
+        href, text, published, body = next(entries(mod, cards.encode(), mod.url))
+        self.assertEqual((href, published), ("/news42", NOW))
+        url = clean_url(mod.url, href)
+        html = '<div class="offset-md-1"><p>Балонът не е навлязъл в България.</p></div>'
+        with patch("sources.request", return_value=(html.encode(), url)):
+            item = read_article(mod, url, text, published, body, NOW)
+        self.assertEqual(item.role, "official")
+        self.assertEqual(extract(item)[0][0].stance, "deny")
+        self.assertEqual(clean_url("https://www.mvr.bg/", "/новини/42"),
+                         "https://www.mvr.bg/%D0%BD%D0%BE%D0%B2%D0%B8%D0%BD%D0%B8/42")
 
     def test_failed_source_keeps_last_successful_collection(self):
         source = Source("media", "https://media.example/rss")
@@ -83,6 +135,8 @@ class VerificationTests(unittest.TestCase):
             return json.loads((Path(__file__).parent / "public" / name).read_text())["features"]
 
         self.assertEqual(len(features("counties.geojson")), 42)
+        self.assertEqual({f["properties"]["code"] for f in features("bulgaria-oblasts.geojson")},
+                         {f"BG-{i:02}" for i in range(1, 29)})
         self.assertEqual({(f["properties"]["name"], f["properties"]["distance_km"])
                           for f in features("border-zone.geojson")},
                          {("Ucraina", 100), ("Republica Moldova", 100)})

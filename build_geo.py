@@ -47,6 +47,20 @@ def save(name, features):
     ), encoding="utf-8")
 
 
+def save_bulgaria(regions):
+    provinces = []
+    for item in regions:
+        props = item["properties"]
+        if props["adm0_a3"] != "BGR":
+            continue
+        geo = shape(item["geometry"]).simplify(0.009, preserve_topology=True)
+        point = geo.representative_point()
+        provinces.append(feature(geo, {
+            "code": props["iso_3166_2"], "name": props["name"], "point": [point.y, point.x],
+        }))
+    save("bulgaria-oblasts.geojson", provinces)
+
+
 def main():
     counties = []
     for item in download(COUNTIES):
@@ -86,6 +100,7 @@ def main():
             context.append(feature(geo.simplify(0.02), {"name": item["properties"]["NAME"]}))
     save("region.geojson", context)
     regions = download(ADMIN1)
+    save_bulgaria(regions)
     save("oblasts.geojson", [
         feature(shape(item["geometry"]).simplify(0.009, preserve_topology=True),
                 {"code": code, "name": OBLASTS[code]})

@@ -4,7 +4,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from sources import ALERT, AIR, RUMOR, Article, normalize
+from sources import AIR_OBJECT, AIRSPACE, ALERT, RUMOR, Article, normalize, normalize_multilingual
 
 GEO = Path(__file__).parent / "public" / "counties.geojson"
 COUNTIES = {f["properties"]["code"]: f["properties"] for f in json.loads(GEO.read_text())["features"]}
@@ -30,6 +30,31 @@ PLACES = {
     "Alba Iulia": (46.0670, 23.5700, "RO-AB"),
     "Sibiu": (45.7983, 24.1256, "RO-SB"),
 }
+BG_OBLASTS = {
+    f["properties"]["code"]: f["properties"]
+    for f in json.loads(GEO.with_name("bulgaria-oblasts.geojson").read_text(encoding="utf-8"))["features"]
+}
+BG_NAMES = (
+    "Благоевград|Бургас|Варна|Велико Търново|Видин|Враца|Габрово|Добрич|Кърджали|"
+    "Кюстендил|Ловеч|Монтана|Пазарджик|Перник|Плевен|Пловдив|Разград|Русе|"
+    "Силистра|Сливен|Смолян|София-град|Софийска област|Стара Загора|Търговище|Хасково|Шумен|Ямбол"
+).split("|")
+BG_TOWNS = {
+    "BG-03": (43.214, 27.914), "BG-02": (42.504, 27.462), "BG-05": (43.985, 22.872),
+    "BG-08": (43.572, 27.828), "BG-15": (43.417, 24.617), "BG-16": (42.135, 24.745),
+    "BG-18": (43.849, 25.954), "BG-19": (44.117, 27.267), "BG-22": (42.698, 23.322),
+    "BG-24": (42.425, 25.634), "BG-04": (43.076, 25.618),
+}
+BG_ALIASES = {"BG-18": ("Rousse", "Russe"), "BG-02": ("Bourgas",),
+              "BG-22": ("Sofia", "Sofiya", "София"), "BG-23": ("Sofia Province", "Sofia Oblast")}
+BG_PLACE_PATTERN = {
+    code: re.compile(r"(?<![\w-])(?:" + "|".join(
+        re.escape(normalize_multilingual(name))
+        for name in (BG_NAMES[int(code[-2:]) - 1], *BG_ALIASES.get(code, ()),
+                     *((props["name"],) if code not in {"BG-22", "BG-23"} else ()))
+    ) + r")(?![\w-])" + (r"(?! (?:province|oblast))" if code == "BG-22" else ""))
+    for code, props in BG_OBLASTS.items()
+}
 ISSUED = re.compile(r"\b(?:transmis\w*|emis\w*|primit\w*|extins\w*|alertat\w*|activat\w*|trimis\w*)\b")
 NEGATED_ALERT = re.compile(
     r"\b(?:nu (?:a[u]?|s-a[u]?) (?:fost )?(?:mai )?(?:transmis\w*|emis\w*|primit\w*|activat\w*|trimis\w*)"
@@ -47,6 +72,49 @@ TACTICAL = re.compile(
     r"\b(?:kilometr\w*|radar|f-?16|la (?:nord|sud|est|vest) de|in evolutie|baza aeriana"
     r"|traiector\w*|intercept\w*|survol\w*|urmarit de aviati\w*)\b"
 )
+BG_TACTICAL = re.compile(
+    r"\b(?:радара?\w*|прослед\w*|прехва\w*|траектори\w*|километр\w*|"
+    r"радари?|radars?|intercept\w*|track(?:ed|ing)|flight path|kilomet\w*)\b"
+)
+AIR_AUTHORITY = re.compile(
+    r"\b(?:mapn|minister(?:ul|i|ului)? apararii|министерство(?:то)? на отбраната|мвр|"
+    r"(?:bulgarian |romanian |serbian )?(?:ministry of defen[cs]e|defen[cs]e ministry))\b"
+)
+ATTRIBUTION_FOLLOWS = re.compile(r"\b(?:anuntat|anunta|precizat|transmis|potrivit|said|announced|съобщи)\b")
+AIR_MOVEMENTS = {
+    "lost": re.compile(r"\b(?:dispar\w*|pierdut\w*)\b[^.!?;]{0,50}\b(?:radar\w*|contactul|semnalul)\b"
+                       r"|\b(?:lost (?:radar )?(?:contact|track)|disappeared (?:from|off) (?:the )?radar"
+                       r"|изчезна\w* от радар\w*|загуб\w* (?:радарен )?контакт)\b"),
+    "exit": re.compile(r"\b(?:iesit|iesise|iesi|parasit|parasi|paraseste|left|exited|излез\w*|напус\w*"
+                       r"|disparut|disappeared|изчезна\w*)\b"),
+    "entry": re.compile(r"\b(?:intrat|intra|patruns|patrunda|patrunde|trecut|entered|enter|crossed into|"
+                        r"навляз\w*|навлез\w*|навлиза\w*|вляз\w*|влез\w*|премина\w*)\b"),
+}
+AIR_DESTINATIONS = {
+    "BG": r"(?:bulgari\w*|bulgar\w*|българ\w*)",
+    "RS": r"(?:serbi\w*|sarb\w*|serb\w*|сърб\w*)",
+}
+ROMANIAN_REGION = re.compile(r"\b(?:romani\w*|romanes\w*|national\w*|румън\w*|tara|tarii)\b")
+ROMANIAN_EXIT = re.compile(
+    r"^\s+(?:(?:din|from|от)\s+)?(?:the\s+)?"
+    r"(?:romania|tara|румъния|(?:romanian|румънск\w*)\s+(?:airspace|въздушно(?:то)? пространство)"
+    r"|spati\w* aerian\w* (?:national\w*|romanes\w*|(?:al |a )?(?:romaniei|tarii))|"
+    r"airspace of romania)\b"
+)
+AIR_DENIAL = re.compile(r"\b(?:nu (?:ar fi |a |s-a |este adevarat|se confirma)|"
+                        r"did not|never|deni(?:ed|es)|не (?:е|са|навляз\w*|вляз\w*)|отрече)\b")
+AIR_UNCERTAIN = re.compile(r"\b(?:ar fi|ar putea|s-ar|e posibil sa|este posibil sa|"
+                           r"posibil sa|nu exista confirmare|nu (?:a fost confirmat|se poate confirma)|"
+                           r"may have|might have|could have|could|unconfirmed|no (?:evidence|confirmation)|"
+                           r"възможно|може би|може да|вероятно|няма (?:данни|потвърждение)|не е потвърдено)\b")
+OTHER_OBJECT = re.compile(r"\b(?:al doilea|a doua|second|втор\w*) (?:\w+ ){0,2}"
+                          r"(?:obiect\w*|balon\w*|dron\w*|tinta|object\w*|balloon\w*|обект\w*)\b")
+AIR_CLAIMS = {
+    ("lost", "RO"): ("România", "Primul obiect nu a mai fost detectat de radare în România"),
+    ("exit", "RO"): ("România", "Primul obiect a părăsit spațiul aerian al României"),
+    ("entry", "BG"): ("Bulgaria", "Primul obiect a intrat în spațiul aerian al Bulgariei"),
+    ("entry", "RS"): ("Serbia", "Primul obiect a intrat în spațiul aerian al Serbiei"),
+}
 
 
 @dataclass(frozen=True)
@@ -66,14 +134,62 @@ def sentences(item):
             for part in re.split(r"(?<=[.!?;])\s+|\n+", paragraph) if part.strip()]
 
 
+def airspace_claims(text):
+    if OTHER_OBJECT.search(text) or not AIR_OBJECT.search(text):
+        return
+    for clause in re.split(r"(?<=,)\s+(?:dar|însă|insa|but|но)\s+", text):
+        clause = clause.strip()
+        for kind, pattern in AIR_MOVEMENTS.items():
+            for movement in pattern.finditer(clause):
+                before, after = clause[:movement.start()], clause[movement.end():]
+                qualifiers = re.split(r"[,;]|\b(?:si|and|и)\b", before)[-1]
+                stance = ("mention" if "?" in clause or AIR_UNCERTAIN.search(qualifiers) else
+                          "deny" if AIR_DENIAL.search(qualifiers) else "support")
+                if kind == "lost":
+                    if (ROMANIAN_REGION.search(clause) or counties_in(clause)) and not any(
+                        re.search(r"\b" + region + r"\b", after) for region in AIR_DESTINATIONS.values()
+                    ):
+                        yield (kind, "RO"), stance
+                elif kind == "exit":
+                    if ROMANIAN_EXIT.match(after):
+                        if movement[0] in {"disparut", "disappeared"} or movement[0].startswith("изчезна"):
+                            stance = "mention"
+                        yield (kind, "RO"), stance
+                else:
+                    for code, region in AIR_DESTINATIONS.items():
+                        if re.match(r"\s+(?:(?:in(?:to)?|over|в|над)\s+)?(?:the\s+)?"
+                                    r"(?:spati\w* aerian\w* (?:al |a |din )?|airspace (?:of )?)?"
+                                    + region + r"\b", after):
+                            if AIR_UNCERTAIN.search(after):
+                                yield (kind, code), "mention"
+                            elif re.search(r"\b(?:e fals|is false|е невярно)\b", after):
+                                yield (kind, code), "deny"
+                            else:
+                                yield (kind, code), stance
+
+
 def extract(item):
     claims = {}
     spots = set()
     blocks = sentences(item)
     for index, raw in enumerate(blocks):
+        multilingual = normalize_multilingual(raw)
         text = normalize(raw)
         context = normalize(" ".join(blocks[max(0, index - 1):index + 1]))
         attribution = bool(AUTHORITY.search(text))
+        for key, stance in airspace_claims(multilingual):
+            attributed = bool(AIR_AUTHORITY.search(multilingual))
+            if not attributed and index + 1 < len(blocks):
+                following = normalize_multilingual(blocks[index + 1])
+                attributed = (not AIR_OBJECT.search(following) and bool(AIR_AUTHORITY.search(following))
+                              and bool(ATTRIBUTION_FOLLOWS.search(following)))
+            claims[key, stance] = claims.get((key, stance), False) or attributed
+        if not (TACTICAL.search(text) or BG_TACTICAL.search(multilingual) or
+                (AIR_OBJECT.search(multilingual) and (AIRSPACE.search(multilingual) or any(
+                    pattern.search(multilingual) for pattern in AIR_MOVEMENTS.values()
+                )))):
+            spots.update(code for code, pat in BG_PLACE_PATTERN.items() if pat.search(multilingual)
+                         and (code != "BG-12" or re.search(r"\b(?:българ\w*|bulgari\w*|област)\b", multilingual)))
         if ALERT.search(text) and ISSUED.search(text) and not TEST.search(text):
             if re.search(r"\b(?:se vor|urmeaza sa|ar putea fi) (?:transmis\w*|emis\w*)\b", text):
                 continue
@@ -178,7 +294,7 @@ def assemble(items, day):
             groups[ev.key].append(ev)
 
     rows = {}
-    confirmed_alerts, denied_fires = [], []
+    confirmed_alerts, denied_fires, airspace_facts = [], [], []
     for key, values in sorted(groups.items()):
         kind, code = key
         status, winner, reason = result(values)
@@ -187,10 +303,16 @@ def assemble(items, day):
             confirmed_alerts.append(code)
         if kind == "fire" and status == "confirmed" and winner == "deny" and direct:
             denied_fires.append(code)
+        name, text = AIR_CLAIMS[key] if key in AIR_CLAIMS else (
+            NAMES[code], f"Mesaj RO-ALERT transmis în zone din {NAMES[code]}" if kind == "alert" else
+            f"Afirmația că o dronă a provocat un incendiu în {NAMES[code]}")
+        if key in AIR_CLAIMS and status == "confirmed":
+            prefix = ("Sursele susțin" if winner == "support" else
+                      "Sursele contrazic")
+            airspace_facts.append({"text": f"{prefix} afirmația: «{text}».", "claim_ids": [":".join(key)]})
         rows[key] = {
-            "id": ":".join(key), "kind": kind, "county": code, "name": NAMES[code],
-            "text": (f"Mesaj RO-ALERT transmis în zone din {NAMES[code]}"
-                     if kind == "alert" else f"Afirmația că o dronă a provocat un incendiu în {NAMES[code]}"),
+            "id": ":".join(key), "kind": kind, "county": code if code in COUNTIES else None, "name": name,
+            "text": text,
             "status": "contradicted" if winner == "deny" and direct else status,
             "winner": winner, "direct": direct, "reason": reason,
             "evidence": [citation(ev) for ev in sorted(values, key=lambda ev: ev.article.role != "official")],
@@ -215,12 +337,15 @@ def assemble(items, day):
             c["status"] == s for c in checks
         )), "confirmed" if checks else "unverified")
         counties = sorted({ev.key[1] for ev in evidence if ev.key[1] in COUNTIES})
-        markers = [{"label": name, "point": list(PLACES[name][:2])} for name in sorted(places)]
-        covered = {PLACES[name][2] for name in places}
+        markers = [{"label": name, "point": list(PLACES[name][:2])} for name in sorted(places & PLACES.keys())]
+        markers.extend({"label": BG_NAMES[int(code[-2:]) - 1],
+                        "point": list(BG_TOWNS.get(code, BG_OBLASTS[code]["point"]))}
+                       for code in sorted(places & BG_OBLASTS.keys()))
+        covered = {PLACES[name][2] for name in places & PLACES.keys()}
         markers.extend({"label": NAMES[code], "point": COUNTIES[code]["point"]}
                        for code in counties if code not in covered)
         title = item.title
-        if TACTICAL.search(normalize(title)):
+        if TACTICAL.search(normalize(title)) or BG_TACTICAL.search(normalize_multilingual(title)):
             title = "Relatare despre avertizările RO-ALERT" if evidence else "Relatare despre incident"
         if item.role == "official" and title == item.source:
             title = "Precizare către populație"
@@ -229,7 +354,7 @@ def assemble(items, day):
             "status": strongest, "checks": checks, "markers": markers,
         })
     return {
-        "day": str(day) if day else None, "narrative": summarize(day, confirmed_alerts, denied_fires),
+        "day": str(day) if day else None, "narrative": summarize(day, confirmed_alerts, denied_fires) + airspace_facts,
         "articles": articles, "claims": list(rows.values()),
         "alert_counties": [row for row in rows.values() if row["kind"] == "alert" and row["winner"] != "deny"],
     }

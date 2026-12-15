@@ -4,7 +4,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
@@ -22,6 +22,8 @@ class Source:
     role: str = "media"
     index: str = ""
     content: str = ""
+    date_selector: str = ""
+    regional: bool = False
 
 
 SOURCES = (
@@ -45,6 +47,21 @@ SOURCES = (
     Source("Factual.ro", "https://www.factual.ro/feed/", "factcheck"),
     Source("Veridica", "https://www.veridica.ro/dezinformare", "factcheck", r"/(?:dezinformare|fake-news)/"),
     Source("AFP Verificat", "https://verificat.afp.com/", "factcheck", r"/doc\."),
+    Source("BTA", "https://www.bta.bg/bg/news", index=r"/bg/news/(?:[^/]+/)*\d+", regional=True),
+    Source("Novinite", "https://www.novinite.com/", index=r"/articles/\d+", regional=True),
+    Source("bTV", "https://btvnovinite.bg/", index=r"/(?:bulgaria|svetut)/.+\.html$", regional=True),
+    Source("NOVA", "https://nova.bg/news", index=r"/news/view/\d{4}/\d{2}/\d{2}/\d+/",
+           content=".article-body p", regional=True),
+    Source("Mediapool", "https://www.mediapool.bg/rss", regional=True),
+    Source("Dnevnik", "https://www.dnevnik.bg/rss/", regional=True),
+    Source("БНТ", "https://bntnews.bg/", index=r"/news/.+\d+news\.html$",
+           content=".text-container p", date_selector="time.news-time", regional=True),
+    Source("Ministerul Apărării · Bulgaria", "https://www.mod.bg/news", "official", r"/news\d+$",
+           ".offset-md-1 > p", regional=True),
+    Source("MVR · Bulgaria", "https://www.mvr.bg/press/" + quote("актуална-информация/актуална-информация/новини"),
+           "official", r"/press/.+/новини/\d+$", ".page-content p", ".page-content__header small", regional=True),
+    Source("Guvernul Bulgariei", "https://www.gov.bg/bg/prestsentar/novini", "official",
+           r"/bg/prestsentar/novini/[^/]+", ".view > p", ".view h1 + p", regional=True),
 )
 
 BORDER_OFFICIAL = (
@@ -77,14 +94,32 @@ def normalize(value):
     return re.sub(r"\s+", " ", value.lower()).strip()
 
 
+def normalize_multilingual(value):
+    value = re.sub(r"[a-z][\u0300-\u036f]+", lambda m: m[0][0], unicodedata.normalize("NFD", value.casefold()))
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", value)).strip()
+
+
 ALERT = re.compile(r"\bro[\s-]*alert\b|\b(?:alarma|alerta) aeriana\b")
 RUMOR = re.compile(r"\b(?:incendiu|casa|gospodarie)\b")
 AIR = re.compile(r"\b(?:aerian\w*|dron\w*|balon\w*|radar|tinta)\b")
+AIR_OBJECT = re.compile(
+    r"\b(?:dron\w*|balon\w*|balloons?|ufo|tint[ae](?:\s+aerian\w*)?|obiect\w*\s+(?:aerian\w*|neidentificat\w*)"
+    r"|unidentified (?:flying |aerial )?objects?|дрон\w*|безпилот\w*|балон\w*|нло|неидентифициран\w* (?:летящ\w* )?обект\w*)\b"
+)
+AIRSPACE = re.compile(r"\b(?:airspace|spati\w* aerian\w*|въздушно(?:то)? пространство)\b")
+INCIDENT_REGION = re.compile(
+    r"\b(?:romani\w*|romanesc\w*|romanesti|bulgari\w*|bulgar\w*|serbi\w*|serbesc|"
+    r"румън\w*|българ\w*|сърб\w*|danube|dunare\w*|дунав\w*)\b"
+)
 
 
-def relevant(value):
-    value = normalize(value)
-    return bool(ALERT.search(value) or (AIR.search(value) and RUMOR.search(value)))
+def relevant(value, regional=False):
+    text = normalize_multilingual(value)
+    if ALERT.search(text) or re.search(r"\b(?:romanian (?:air )?alert|румънск\w* (?:въздушна )?тревога)\b", text):
+        return True
+    if AIR_OBJECT.search(text) and (AIRSPACE.search(text) or (regional and INCIDENT_REGION.search(text))):
+        return True
+    return not regional and bool(AIR.search(text) and RUMOR.search(text))
 
 
 def website(url):
@@ -95,7 +130,7 @@ def clean_url(base, href):
     parsed = urlsplit(urljoin(base, href))
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
         return ""
-    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
+    return urlunsplit((parsed.scheme, parsed.netloc, quote(parsed.path, safe="/%:@!$&'()*+,;=-._~"), "", ""))
 
 
 def request(url):
@@ -117,6 +152,8 @@ def parse_date(value):
         lambda x: datetime.fromisoformat(x.replace("Z", "+00:00")),
         parsedate_to_datetime,
         lambda x: datetime.strptime(x, "%d.%m.%Y %H:%M"),
+        lambda x: datetime.strptime(x, "%d/%m/%Y %H:%M"),
+        lambda x: datetime.strptime(x, "%H:%M, %d.%m.%Y"),
     ):
         try:
             result = parser(value)
@@ -155,6 +192,17 @@ def dates(doc):
     return parse_date(item["datetime"]) if item else None
 
 
+def calendar_day(value):
+    if match := re.fullmatch(r"(\d{1,2}) (\S+) (\d{4})", value.casefold()):
+        months = "януари февруари март април май юни юли август септември октомври ноември декември".split()
+        if match[2] in months:
+            value = f"{match[1]}.{months.index(match[2]) + 1}.{match[3]}"
+    try:
+        return datetime.strptime(value, "%d.%m.%Y").date()
+    except ValueError:
+        return None
+
+
 def official_profile(url):
     parsed = urlsplit(url)
     match = re.fullmatch(r"/([^/]+)/posts/[^/]+/?", parsed.path)
@@ -166,6 +214,7 @@ def official_profile(url):
 def read_article(source, url, fallback_title, fallback_date, fallback_text, observed):
     links = ()
     title, published, body = fallback_title, fallback_date, fallback_text
+    displayed_day = None
     try:
         raw, final = request(url)
         if website(final) != website(url):
@@ -173,6 +222,10 @@ def read_article(source, url, fallback_title, fallback_date, fallback_text, obse
         doc = BeautifulSoup(raw.decode("utf-8", "replace"), "html.parser")
         title = meta(doc, "og:title") or title
         published = dates(doc) or published
+        if source.date_selector and (stamp := doc.select_one(source.date_selector)):
+            value = stamp.get_text(" ", strip=True)
+            published = published or parse_date(value)
+            displayed_day = calendar_day(value)
         selected = doc.select(source.content or "article p, main p, .entry-content p, .article-content p")
         paragraphs = tuple(p.get_text(" ", strip=True) for p in selected[:80] if p.get_text(" ", strip=True))
         body = paragraphs or body
@@ -184,13 +237,13 @@ def read_article(source, url, fallback_title, fallback_date, fallback_text, obse
         ))
     except (OSError, ValueError):
         pass
-    day = published.astimezone(LOCAL).date() if published else None
+    day = published.astimezone(LOCAL).date() if published else displayed_day
     if not day and (match := re.search(r"/(\d{4})/(\d{2})/(\d{2})/", urlsplit(url).path)):
         try:
             day = date(*map(int, match.groups()))
         except ValueError:
             pass
-    if not day or not relevant(" ".join((title, *body))):
+    if not day or not relevant(" ".join((title, *body)), source.regional):
         return None
     return Article(source.name, source.role, title, url, published, day, observed, body, links)
 
@@ -204,21 +257,29 @@ def entries(source, raw, final):
             link = item.findtext("link", "")
             title = item.findtext("title", "")
             description = item.findtext("description", "")
-            if relevant(f"{title} {description}"):
+            if relevant(f"{title} {description}", source.regional):
                 yield link, title, parse_date(item.findtext("pubDate")), (
                     BeautifulSoup(description, "html.parser").get_text(" ", strip=True),
                 )
         return
     doc = BeautifulSoup(raw.decode("utf-8", "replace"), "html.parser")
+    if website(source.url) == "mod.bg":
+        for card in doc.select("#newsContainer [onclick]"):
+            match = re.fullmatch(r"location\.href='(/news\d+)'", card["onclick"])
+            title = card.select_one(".card-title")
+            stamp = card.select_one(".card-body > p")
+            if match and title and stamp and relevant(text := title.get_text(" ", strip=True), source.regional):
+                yield match[1], text, parse_date(stamp.get_text(" ", strip=True)), ()
+        return
     seen = set()
     for a in doc.select("a[href]"):
         link = clean_url(final, a["href"])
-        if website(link) != website(source.url) or not re.match(source.index, urlsplit(link).path):
+        if website(link) != website(source.url) or not re.match(source.index, unquote(urlsplit(link).path)):
             continue
         if link in seen:
             continue
         title = a.get_text(" ", strip=True)
-        if not title or not (relevant(title) or source.name == "MApN"):
+        if not title or not (relevant(title, source.regional) or source.name == "MApN"):
             continue
         seen.add(link)
         yield link, title, None, ()

@@ -289,18 +289,24 @@ async function geo(path) {
 async function startMap() {
   try {
     if (!window.L) throw new Error("Leaflet indisponibil");
-    const [judete, border, context, provinces] = await Promise.all([
+    const [judete, border, context, provinces, bulgaria] = await Promise.all([
       geo("counties.geojson"), geo("border-zone.geojson"), geo("region.geojson"), geo("oblasts.geojson"),
+      geo("bulgaria-oblasts.geojson"),
     ]);
     counties = judete;
     oblasts = provinces;
     el("map-empty").remove();
     map = L.map("map", {scrollWheelZoom: false, zoomSnap: 0.25, minZoom: 5, maxZoom: 10, maxBounds: [[37, 13], [53, 37]]});
-    map.fitBounds([[43.5, 19.8], [48.85, 30.95]], {padding: [16, 12]});
+    map.fitBounds([[41.2, 19.8], [48.85, 30.95]], {padding: [16, 12]});
     L.geoJSON(context, {
       attribution: "Natural Earth",
       interactive: false,
       style: {color: "#b5b8a6", weight: 1, fillColor: "#f1efe4", fillOpacity: 1},
+    }).addTo(map);
+    L.geoJSON(bulgaria, {
+      attribution: "Natural Earth",
+      interactive: false,
+      style: {color: "#6a766f", weight: 0.8, fill: false},
     }).addTo(map);
     for (const [name, point] of [
       ["UCRAINA", [48.72, 25.70]], ["R. MOLDOVA", [47.10, 29.29]], ["UNGARIA", [46.77, 20.62]],
