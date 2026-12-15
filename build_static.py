@@ -8,6 +8,7 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup
 
+from aircraft import AircraftDashboard
 from app import Dashboard
 from border import FRESH_FOR, BorderDashboard
 
@@ -17,9 +18,10 @@ ROOT = Path(__file__).resolve().parent
 def build(output):
     dashboard = Dashboard()
     border = BorderDashboard()
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    aircraft = AircraftDashboard()
+    with ThreadPoolExecutor(max_workers=4) as pool:
         jobs = [pool.submit(refresh) for refresh in (
-            dashboard.refresh, border.refresh_alerts, border.refresh_history,
+            dashboard.refresh, border.refresh_alerts, border.refresh_history, aircraft.refresh,
         )]
         for job in jobs:
             job.result()
@@ -43,7 +45,7 @@ def build(output):
     (output / ".nojekyll").touch()
     data = output / "data"
     data.mkdir(exist_ok=True)
-    for name, snapshot in (("dashboard", dashboard.snapshot), ("border", border_snapshot)):
+    for name, snapshot in (("dashboard", dashboard.snapshot), ("border", border_snapshot), ("aircraft", aircraft.snapshot())):
         (data / f"{name}.json").write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
     print(f"Built {output}: {len(dashboard.snapshot['articles'])} articles, "
           f"{len(border_snapshot['reports'])} historical notices; "

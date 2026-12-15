@@ -316,7 +316,7 @@ async function startMap() {
     });
     markers = L.layerGroup();
     reportLayer = L.layerGroup();
-    if (!staticMode) aircraftLayer = L.layerGroup();
+    aircraftLayer = L.layerGroup();
     layerVisibility();
     renderBorderMap();
     renderAircraft();
@@ -398,10 +398,8 @@ async function refresh() {
 el("filter").addEventListener("change", renderRecords);
 el("pins").addEventListener("change", layerVisibility);
 el("zones").addEventListener("change", layerVisibility);
-if (!staticMode) {
-  el("planes").addEventListener("change", layerVisibility);
-  refreshAircraft();
-}
+el("planes").addEventListener("change", layerVisibility);
+refreshAircraft();
 startMap();
 refresh();
 refreshBorder();
@@ -423,7 +421,9 @@ function renderAircraft() {
     item.append(node("strong", ac.callsign || ac.registration || ac.hex), node("span", aircraftLabel(ac)));
     return item;
   }) : [node("li", feed.state === "ok" ? "Nicio aeronavă militară cu ADS-B public în zonă acum." : "Stare necunoscută.")]));
-  el("aircraft-health").replaceChildren(feed.name ? borderHealth(feed) : node("span", "Se verifică sursa ADS-B."));
+  const health = feed.name ? borderHealth(feed) : node("span", "Se verifică sursa ADS-B.");
+  if (staticMode && aircraftData.updated) health.prepend(node("strong", "Poziții din instantaneul de la " + time.format(new Date(aircraftData.updated)) + ", nu în timp real · "));
+  el("aircraft-health").replaceChildren(health);
   if (!map || !aircraftLayer) return;
   aircraftLayer.clearLayers();
   for (const ac of aircraft) {
@@ -440,12 +440,10 @@ function renderAircraft() {
 
 async function refreshAircraft() {
   try {
-    const response = await fetch("/api/aircraft", {cache: "no-store"});
-    if (!response.ok) throw new Error("Flux indisponibil");
-    aircraftData = await response.json();
+    aircraftData = await fetchSnapshot("aircraft");
   } catch {
     aircraftData = {aircraft: [], feed: {name: "ADS-B", state: "unavailable", error: "Conexiune întreruptă."}};
   }
   renderAircraft();
-  window.setTimeout(refreshAircraft, 30000);
+  window.setTimeout(refreshAircraft, staticMode ? snapshotPoll : 30000);
 }
