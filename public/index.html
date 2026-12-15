@@ -7,15 +7,15 @@
   <title>RO-ALERT FactMap · Monitor de informare publică</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-  <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="./assets/style.css">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script defer src="/assets/app.js"></script>
+  <script defer src="./assets/app.js"></script>
 </head>
-<body>
+<body data-mode="api">
   <header>
     <div class="mast wrap">
-      <a class="brand" href="/" aria-label="RO-ALERT FactMap, pagina principală"><span class="signal">◉</span> RO-ALERT <b>FactMap</b></a>
+      <a class="brand" href="./" aria-label="RO-ALERT FactMap, pagina principală"><span class="signal">◉</span> RO-ALERT <b>FactMap</b></a>
       <nav aria-label="Navigare"><a href="#harta">Hartă</a><a href="#verificari">Verificări</a><a href="#surse">Surse</a></nav>
       <span class="stamp" id="refreshed" aria-live="polite">Se încarcă datele</span>
     </div>
@@ -35,7 +35,7 @@
         <div class="map-controls">
           <label><input type="checkbox" id="pins" checked> Articole</label>
           <label><input type="checkbox" id="zones" checked> Zonă de frontieră · 100 km</label>
-          <label><input type="checkbox" id="planes" checked> Aeronave militare (ADS-B)</label>
+          <label data-api-only><input type="checkbox" id="planes" checked> Aeronave militare (ADS-B)</label>
         </div>
         <div id="map" aria-label="Hartă a județelor și a alertelor"><span id="map-empty">Se încarcă harta…</span></div>
         <div class="legend">
@@ -49,14 +49,14 @@
         <div id="narrative"><p>Se colectează primele relatări.</p></div>
         <div class="border-info">
           <h3>Informare civilă la frontieră</h3>
-          <p>Banda de 100 km este orientativă. Alertele civile sunt afișate la nivel de regiune. Aeronavele militare apar doar dacă își transmit public poziția prin ADS-B; dronele și majoritatea aeronavelor militare nu o transmit.</p>
+          <p>Banda de 100 km este orientativă. Alertele civile sunt afișate la nivel de regiune. <span data-api-only>Aeronavele militare apar doar dacă își transmit public poziția prin ADS-B; dronele și majoritatea aeronavelor militare nu o transmit.</span><span data-static-only hidden>Datele sunt publicate periodic, nu în timp real.</span></p>
           <div id="border-live">
             <h4>Alerte aeriene civile · Ucraina</h4>
             <ul id="oblast-status" class="oblast-status" aria-live="polite"><li>Se colectează stările alertelor.</li></ul>
             <p id="feed-health" class="fine"></p>
-            <h4>Aeronave militare în zona de 100 km · ADS-B public</h4>
-            <ul id="aircraft-list" class="oblast-status" aria-live="polite"><li>Se colectează pozițiile.</li></ul>
-            <p id="aircraft-health" class="fine"></p>
+            <h4 data-api-only>Aeronave militare în zona de 100 km · ADS-B public</h4>
+            <ul data-api-only id="aircraft-list" class="oblast-status" aria-live="polite"><li>Se colectează pozițiile.</li></ul>
+            <p data-api-only id="aircraft-health" class="fine"></p>
             <details class="border-details" id="report-list">
               <summary>Comunicate oficiale · incidente încheiate <span id="report-count"></span></summary>
               <p>Arhivă pe 30 de zile, cu întârziere de cel puțin 24 de ore de la data publicării. Punctele sunt aproximative, la nivel de județ sau raion.</p>

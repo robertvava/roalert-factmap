@@ -8,6 +8,12 @@ const stances = {support: "Susține", deny: "Dezminte", mention: "Menționează"
 const time = new Intl.DateTimeFormat("ro-RO", {
   timeZone: "Europe/Bucharest", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
 });
+const snapshotTime = new Intl.DateTimeFormat("ro-RO", {
+  timeZone: "Europe/Bucharest", dateStyle: "medium", timeStyle: "short",
+});
+const staticMode = document.body.dataset.mode === "static";
+const snapshotPoll = 60_000;
+const staleAfter = 20 * 60_000;
 let dashboard, map, polygon, area, markers, counties;
 let borderData, oblasts, oblastLayer, reportLayer, aircraftData, aircraftLayer;
 let tick = 30000;
@@ -114,7 +120,6 @@ function render() {
     ? "Nu sunt încă suficiente dovezi pentru o sinteză confirmată."
     : "Se colectează primele relatări.", "fine")]));
   el("event-day").textContent = dashboard.day || "Dată neconfirmată";
-  el("refreshed").textContent = dashboard.updated ? "Actualizat " + time.format(new Date(dashboard.updated)) : "Se colectează datele";
   el("border").replaceChildren(...dashboard.border.map((row) => {
     const li = node("li");
     li.append(sourceLink(row.name, row.url), node("small",
@@ -276,7 +281,7 @@ function renderMap() {
 }
 
 async function geo(path) {
-  const response = await fetch("/assets/" + path);
+  const response = await fetch("./assets/" + path);
   if (!response.ok) throw new Error("Geometrie indisponibilă");
   return response.json();
 }
@@ -311,7 +316,7 @@ async function startMap() {
     });
     markers = L.layerGroup();
     reportLayer = L.layerGroup();
-    aircraftLayer = L.layerGroup();
+    if (!staticMode) aircraftLayer = L.layerGroup();
     layerVisibility();
     renderBorderMap();
     renderAircraft();
@@ -322,11 +327,25 @@ async function startMap() {
   }
 }
 
+async function fetchSnapshot(name) {
+  const path = staticMode ? "./data/" + name + ".json" : "/api/" + name;
+  const response = await fetch(path, {cache: "no-store"});
+  if (!response.ok) throw new Error("Date indisponibile");
+  return response.json();
+}
+
+function availableBorder(data) {
+  if (!staticMode || !["ok", "partial"].includes(data.feed.state)) return data;
+  if (data.valid_until && Date.now() < Date.parse(data.valid_until)) return data;
+  return {
+    ...data, alerts: {},
+    feed: {...data.feed, state: "unavailable", error: "Datele au expirat; consultați canalele oficiale."},
+  };
+}
+
 async function refreshBorder() {
   try {
-    const response = await fetch("/api/border", {cache: "no-store"});
-    if (!response.ok) throw new Error("Flux indisponibil");
-    const data = await response.json();
+    const data = availableBorder(await fetchSnapshot("border"));
     if (JSON.stringify(data) !== JSON.stringify(borderData)) {
       borderData = data;
       renderBorder();
@@ -342,38 +361,50 @@ async function refreshBorder() {
       el("feed-health").textContent = "Nu se poate verifica starea alertelor.";
     }
   } finally {
-    window.setTimeout(refreshBorder, 30000);
+    window.setTimeout(refreshBorder, staticMode ? snapshotPoll : 30000);
   }
+}
+
+function renderTimestamp(failed = false) {
+  const stamp = el("refreshed");
+  const updated = dashboard?.updated ? new Date(dashboard.updated) : null;
+  const stale = updated && Date.now() - updated.getTime() > staleAfter;
+  if (!updated) {
+    stamp.textContent = failed ? "Conexiune întreruptă" : "Se colectează datele";
+  } else {
+    const label = staticMode ? "Instantaneu colectat" : "Actualizat";
+    stamp.textContent = label + " " + snapshotTime.format(updated) + " (RO)" +
+      (stale ? " · date vechi" : "") + (failed ? " · conexiune întreruptă" : "");
+  }
+  stamp.classList.toggle("stale", Boolean(stale || failed));
 }
 
 async function refresh() {
   try {
-    const response = await fetch("/api/dashboard", {cache: "no-store"});
-    if (!response.ok) throw new Error("Date indisponibile");
-    const data = await response.json();
+    const data = await fetchSnapshot("dashboard");
     if (!dashboard || dashboard.updated !== data.updated) {
       dashboard = data;
       render();
-    } else {
-      el("refreshed").textContent = data.updated ? "Actualizat " + time.format(new Date(data.updated)) : "Se colectează datele";
     }
+    renderTimestamp();
     tick = data.updated ? 30000 : 5000;
   } catch {
-    el("refreshed").textContent = dashboard?.updated
-      ? "Date din " + time.format(new Date(dashboard.updated)) + " · conexiune întreruptă" : "Conexiune întreruptă";
+    renderTimestamp(true);
   } finally {
-    window.setTimeout(refresh, tick);
+    window.setTimeout(refresh, staticMode ? snapshotPoll : tick);
   }
 }
 
 el("filter").addEventListener("change", renderRecords);
 el("pins").addEventListener("change", layerVisibility);
 el("zones").addEventListener("change", layerVisibility);
-el("planes").addEventListener("change", layerVisibility);
+if (!staticMode) {
+  el("planes").addEventListener("change", layerVisibility);
+  refreshAircraft();
+}
 startMap();
 refresh();
 refreshBorder();
-refreshAircraft();
 
 function aircraftLabel(ac) {
   const parts = [ac.type || "tip necunoscut"];

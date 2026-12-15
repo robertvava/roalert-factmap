@@ -11,6 +11,16 @@ python3 -m venv .venv
 
 Open http://localhost:8765. Collection starts on launch and repeats every three minutes after each run (`ROALERT_REFRESH_SECONDS`, minimum 60 seconds). The map geometry is local; the Leaflet library loads from a CDN. The source panel shows the last fetch and whether a failed source is using its last successful in-memory collection. Publications are linked, not reposted; consult the original for the full context.
 
+### Publish to GitHub Pages
+
+1. Put the repository on GitHub as a public repo and make `main` its default branch.
+2. In **Settings → Pages → Build and deployment**, choose **GitHub Actions**. Ensure Actions are enabled.
+3. In **Actions → Publish civil information to GitHub Pages**, select **Run workflow** on `main`. On success, the deploy job reports the Pages URL (typically `https://OWNER.github.io/roalert-factmap/`).
+
+The workflow builds and uploads `dist/` on pushes to `main`, on demand, and on a ten-minute schedule. GitHub may delay scheduled runs. Each run starts a fresh collection: source failures are reported in that snapshot; last-good data is not carried over from previous deployments. The browser polls the published JSON once a minute, but the page only gets new source data when a deployment completes. It prominently shows the collection time and flags older snapshots. Ukrainian alert data expires after three minutes, so the static edition will commonly show **unknown**; use official channels for current emergency information. The public snapshot includes civilian alerts, reporting, and delayed notices only; it does not publish aircraft tracking.
+
+To build the same files locally, run `.venv/bin/python build_static.py`. For a subpath preview, run `mkdir -p .cache/pages && ln -sfn "$PWD/dist" .cache/pages/roalert-factmap`, then `.venv/bin/python -m http.server 8766 --bind 127.0.0.1 --directory .cache/pages` and open http://localhost:8766/roalert-factmap/.
+
 ### What verification means here
 
 - Watches a fixed list of publishers, fact-checkers and authorities via RSS or HTML. A functioning source with zero matches does not imply that there was no incident. Some sites use social-first publication; the app can follow links to allowlisted official Facebook posts found in matched articles, but does not crawl social timelines.

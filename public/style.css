@@ -25,6 +25,7 @@ header { background: #112923; color: #fcfbf4; }
 nav { display: flex; gap: 24px; }
 nav a { color: #eeeae0; text-decoration: none; font-size: .9rem; }
 .stamp { border: 1px solid #426154; padding: 4px 10px; border-radius: 20px; font-size: .78rem; color: #e8eee6; }
+.stamp.stale { border-color: #f7a38a; color: #ffd9c6; }
 .intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 27px 0 22px; }
 .eyebrow { color: #426357; font-size: .68rem; letter-spacing: .16em; font-weight: 800; }
 h1, h2 { margin: 0; line-height: 1.1; font-family: Georgia, serif; font-weight: 650; }
