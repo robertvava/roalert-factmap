@@ -1,6 +1,7 @@
 """Build a civil-information snapshot for GitHub Pages."""
 
 import json
+import os
 import shutil
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -9,14 +10,16 @@ from pathlib import Path
 from bs4 import BeautifulSoup
 
 from aircraft import AircraftDashboard
-from app import Dashboard
+from app import configured_dashboard
 from border import FRESH_FOR, BorderDashboard
 
 ROOT = Path(__file__).resolve().parent
+PUBLISHED_SEED = "https://robertvava.github.io/roalert-factmap/data/dashboard.json"
 
 
-def build(output):
-    dashboard = Dashboard()
+def build(output, seed=None):
+    previous = output / "data" / "dashboard.json"
+    dashboard = configured_dashboard(seed or (previous if previous.exists() else PUBLISHED_SEED))
     border = BorderDashboard()
     aircraft = AircraftDashboard()
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -45,7 +48,8 @@ def build(output):
     (output / ".nojekyll").touch()
     data = output / "data"
     data.mkdir(exist_ok=True)
-    for name, snapshot in (("dashboard", dashboard.snapshot), ("border", border_snapshot), ("aircraft", aircraft.snapshot())):
+    dashboard_snapshot = {**dashboard.snapshot, "archive": list(dashboard.archive.rows.values())}
+    for name, snapshot in (("dashboard", dashboard_snapshot), ("border", border_snapshot), ("aircraft", aircraft.snapshot())):
         (data / f"{name}.json").write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
     print(f"Built {output}: {len(dashboard.snapshot['articles'])} articles, "
           f"{len(border_snapshot['reports'])} historical notices; "
@@ -53,4 +57,4 @@ def build(output):
 
 
 if __name__ == "__main__":
-    build(ROOT / "dist")
+    build(ROOT / "dist", os.environ.get("ROALERT_ARCHIVE_SEED"))

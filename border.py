@@ -176,7 +176,8 @@ def read_report(source, url, now, places):
     if markers:
         return {
             "source": source.name, "url": url, "day": day.isoformat(), "observed": now.isoformat(),
-            "title": "Comunicat oficial despre un incident aerian încheiat", "markers": markers,
+            "title": "Comunicat oficial despre un incident aerian încheiat",
+            "title_en": "Official statement on a concluded airspace incident", "markers": markers,
         }
     return None
 
@@ -253,7 +254,7 @@ class BorderDashboard:
         updated, alerts, feed = self.alerts
         reports, sources = self.history
         if updated and datetime.now(UTC) - updated > FRESH_FOR and feed["state"] in ("ok", "partial"):
-            feed = {**feed, "state": "unavailable", "error": "Datele au expirat"}
+            feed = {**feed, "state": "unavailable", "error": "Datele au expirat", "error_code": "expired"}
         if feed.get("state") not in ("ok", "partial"):
             alerts = {}
         return {

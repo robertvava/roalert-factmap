@@ -2,6 +2,7 @@ import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path
 
 from sources import AIR_OBJECT, AIRSPACE, ALERT, RUMOR, Article, normalize, normalize_multilingual
@@ -110,10 +111,14 @@ AIR_UNCERTAIN = re.compile(r"\b(?:ar fi|ar putea|s-ar|e posibil sa|este posibil 
 OTHER_OBJECT = re.compile(r"\b(?:al doilea|a doua|second|втор\w*) (?:\w+ ){0,2}"
                           r"(?:obiect\w*|balon\w*|dron\w*|tinta|object\w*|balloon\w*|обект\w*)\b")
 AIR_CLAIMS = {
-    ("lost", "RO"): ("România", "Primul obiect nu a mai fost detectat de radare în România"),
-    ("exit", "RO"): ("România", "Primul obiect a părăsit spațiul aerian al României"),
-    ("entry", "BG"): ("Bulgaria", "Primul obiect a intrat în spațiul aerian al Bulgariei"),
-    ("entry", "RS"): ("Serbia", "Primul obiect a intrat în spațiul aerian al Serbiei"),
+    ("lost", "RO"): ("România", "Primul obiect nu a mai fost detectat de radare în România",
+                     "The first object was no longer detected by radar in Romania"),
+    ("exit", "RO"): ("România", "Primul obiect a părăsit spațiul aerian al României",
+                     "The first object left Romanian airspace"),
+    ("entry", "BG"): ("Bulgaria", "Primul obiect a intrat în spațiul aerian al Bulgariei",
+                      "The first object entered Bulgarian airspace"),
+    ("entry", "RS"): ("Serbia", "Primul obiect a intrat în spațiul aerian al Serbiei",
+                      "The first object entered Serbian airspace"),
 }
 
 
@@ -243,17 +248,28 @@ def result(group):
         if len({x.article.source for x in items if x.attributed}) >= 2
     }
     if len(primary) == 2:
-        return "disputed", None, "Sursele oficiale verificate oferă răspunsuri incompatibile."
+        return "disputed", None, "Sursele oficiale verificate oferă răspunsuri incompatibile.", (
+            "Verified official sources give conflicting accounts."
+        )
     if primary:
-        return "confirmed", next(iter(primary)), "Există o declarație oficială directă."
+        return "confirmed", next(iter(primary)), "Există o declarație oficială directă.", (
+            "A direct official statement is available."
+        )
     if poles["support"] and poles["deny"]:
-        return "disputed", None, "Sursele se contrazic; nu am găsit o declarație oficială directă."
+        return "disputed", None, "Sursele se contrazic; nu am găsit o declarație oficială directă.", (
+            "Sources disagree; we found no direct official statement."
+        )
     if len(relayed) == 1:
         return "confirmed", next(iter(relayed)), (
             "Cel puțin două publicații atribuie acest fapt autorităților. "
             "Pot cita aceeași declarație; comunicatul original nu a fost verificat."
+        ), (
+            "At least two publications attribute this to the authorities. They may cite the same statement; "
+            "the original release was not verified."
         )
-    return "unverified", None, "Nu există încă suficiente dovezi pentru această afirmație."
+    return "unverified", None, "Nu există încă suficiente dovezi pentru această afirmație.", (
+        "There is not yet enough evidence for this claim."
+    )
 
 
 def citation(ev):
@@ -268,28 +284,63 @@ def citation(ev):
 def summarize(day, confirmed_alerts, denied_fires):
     summary = []
     if confirmed_alerts:
+        counties = ", ".join(NAMES[x] for x in confirmed_alerts)
         summary.append({
             "text": "Pentru " + str(day) + ", sursele de mai jos confirmă transmiterea unor mesaje "
-                    "RO-ALERT în zone din județele: " + ", ".join(NAMES[x] for x in confirmed_alerts) + ". "
+                    "RO-ALERT în zone din județele: " + counties + ". "
                     "Aceasta nu dovedește că avertizarea a acoperit întregul județ sau că mai este activă.",
+            "text_en": f"On {day}, the sources below confirm that RO-ALERT messages were issued in parts "
+                       f"of these counties: {counties}. This does not establish that the warning covered "
+                       "the entire county or is still active.",
             "claim_ids": [f"alert:{x}" for x in confirmed_alerts],
         })
     for code in denied_fires:
         summary.append({
             "text": f"Dovezile oficiale contrazic afirmația că o dronă a provocat un incendiu în {NAMES[code]}.",
+            "text_en": f"Official evidence contradicts the claim that a drone caused a fire in {NAMES[code]}.",
             "claim_ids": [f"fire:{code}"],
         })
     return summary
 
 
+def prepare(item):
+    evidence, places = extract(item)
+    counties = sorted({ev.key[1] for ev in evidence if ev.key[1] in COUNTIES})
+    markers = [{"label": name, "point": list(PLACES[name][:2])} for name in sorted(places & PLACES.keys())]
+    markers.extend({"label": BG_NAMES[int(code[-2:]) - 1],
+                    "point": list(BG_TOWNS.get(code, BG_OBLASTS[code]["point"]))}
+                   for code in sorted(places & BG_OBLASTS.keys()))
+    covered = {PLACES[name][2] for name in places & PLACES.keys()}
+    markers.extend({"label": NAMES[code], "point": COUNTIES[code]["point"]}
+                   for code in counties if code not in covered)
+    title = item.title
+    localized_title = {}
+    if TACTICAL.search(normalize(title)) or BG_TACTICAL.search(normalize_multilingual(title)):
+        title = "Relatare despre avertizările RO-ALERT" if evidence else "Relatare despre incident"
+        localized_title["title_en"] = "Report on RO-ALERT warnings" if evidence else "Incident report"
+    if item.role == "official" and title == item.source:
+        title = "Precizare către populație"
+        localized_title["title_en"] = "Public advisory"
+    return {
+        **citation(Evidence(item, ("", ""), "", False)), "title": title, **localized_title,
+        "markers": markers,
+        "evidence": [{"key": list(ev.key), "stance": ev.stance, "attributed": ev.attributed} for ev in evidence],
+    }
+
+
 def assemble(items, day):
+    return assemble_records({item.url: prepare(item) for item in items if item.day == day}.values(), day)
+
+
+def assemble_records(records, day, superseded=()):
     groups = defaultdict(list)
-    extracted = {}
-    for item in items:
-        if item.day != day:
-            continue
-        evidence, places = extract(item)
-        extracted[item.url] = (item, evidence, places)
+    extracted = []
+    for row in records:
+        item = Article(row["source"], row["role"], row["title"], row["url"],
+                       datetime.fromisoformat(row["published"]) if row["published"] else None,
+                       date.fromisoformat(row["day"]), datetime.fromisoformat(row["observed"]), ())
+        evidence = [Evidence(item, tuple(ev["key"]), ev["stance"], ev["attributed"]) for ev in row["evidence"]]
+        extracted.append((item, evidence, row))
         for ev in evidence:
             groups[ev.key].append(ev)
 
@@ -297,30 +348,45 @@ def assemble(items, day):
     confirmed_alerts, denied_fires, airspace_facts = [], [], []
     for key, values in sorted(groups.items()):
         kind, code = key
-        status, winner, reason = result(values)
+        status, winner, reason, reason_en = result(values)
         direct = any(x.article.role == "official" and x.stance == winner for x in values)
         if kind == "alert" and status == "confirmed" and winner == "support":
             confirmed_alerts.append(code)
         if kind == "fire" and status == "confirmed" and winner == "deny" and direct:
             denied_fires.append(code)
-        name, text = AIR_CLAIMS[key] if key in AIR_CLAIMS else (
-            NAMES[code], f"Mesaj RO-ALERT transmis în zone din {NAMES[code]}" if kind == "alert" else
-            f"Afirmația că o dronă a provocat un incendiu în {NAMES[code]}")
-        if key in AIR_CLAIMS and status == "confirmed":
-            prefix = ("Sursele susțin" if winner == "support" else
-                      "Sursele contrazic")
-            airspace_facts.append({"text": f"{prefix} afirmația: «{text}».", "claim_ids": [":".join(key)]})
+        if key in AIR_CLAIMS:
+            name, text, text_en = AIR_CLAIMS[key]
+            if ":".join(key) in superseded:
+                status, winner, direct = "unverified", None, False
+                reason = "Relatare inițială; consultați bilanțul oficial ulterior din rezumat."
+                reason_en = "Early report; see the later official update in the summary."
+            if status == "confirmed":
+                prefix = "Sursele susțin" if winner == "support" else "Sursele contrazic"
+                prefix_en = "Sources support" if winner == "support" else "Sources contradict"
+                airspace_facts.append({
+                    "text": f"{prefix} afirmația: «{text}».",
+                    "text_en": f'{prefix_en} the claim: “{text_en}.”',
+                    "claim_ids": [":".join(key)],
+                })
+        else:
+            name = NAMES[code]
+            if kind == "alert":
+                text = f"Mesaj RO-ALERT transmis în zone din {name}"
+                text_en = f"RO-ALERT message issued in parts of {name}"
+            else:
+                text = f"Afirmația că o dronă a provocat un incendiu în {name}"
+                text_en = f"Claim that a drone caused a fire in {name}"
         rows[key] = {
             "id": ":".join(key), "kind": kind, "county": code if code in COUNTIES else None, "name": name,
-            "text": text,
+            "text": text, "text_en": text_en,
             "status": "contradicted" if winner == "deny" and direct else status,
-            "winner": winner, "direct": direct, "reason": reason,
+            "winner": winner, "direct": direct, "reason": reason, "reason_en": reason_en,
             "evidence": [citation(ev) for ev in sorted(values, key=lambda ev: ev.article.role != "official")],
         }
 
     articles = []
-    for item, evidence, places in sorted(
-        extracted.values(), key=lambda entry: entry[0].published or entry[0].observed, reverse=True
+    for item, evidence, record in sorted(
+        extracted, key=lambda entry: entry[0].published or entry[0].observed, reverse=True
     ):
         checks = []
         for ev in evidence:
@@ -336,22 +402,9 @@ def assemble(items, day):
         strongest = next((s for s in ("contradicted", "disputed", "unverified") if any(
             c["status"] == s for c in checks
         )), "confirmed" if checks else "unverified")
-        counties = sorted({ev.key[1] for ev in evidence if ev.key[1] in COUNTIES})
-        markers = [{"label": name, "point": list(PLACES[name][:2])} for name in sorted(places & PLACES.keys())]
-        markers.extend({"label": BG_NAMES[int(code[-2:]) - 1],
-                        "point": list(BG_TOWNS.get(code, BG_OBLASTS[code]["point"]))}
-                       for code in sorted(places & BG_OBLASTS.keys()))
-        covered = {PLACES[name][2] for name in places & PLACES.keys()}
-        markers.extend({"label": NAMES[code], "point": COUNTIES[code]["point"]}
-                       for code in counties if code not in covered)
-        title = item.title
-        if TACTICAL.search(normalize(title)) or BG_TACTICAL.search(normalize_multilingual(title)):
-            title = "Relatare despre avertizările RO-ALERT" if evidence else "Relatare despre incident"
-        if item.role == "official" and title == item.source:
-            title = "Precizare către populație"
         articles.append({
-            **citation(Evidence(item, ("", ""), "", False)), "title": title,
-            "status": strongest, "checks": checks, "markers": markers,
+            **{key: value for key, value in record.items() if key != "evidence"},
+            "status": strongest, "checks": checks,
         })
     return {
         "day": str(day) if day else None, "narrative": summarize(day, confirmed_alerts, denied_fires) + airspace_facts,

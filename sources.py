@@ -41,7 +41,8 @@ SOURCES = (
     Source("IGSU", "https://igsu.ro/comunicate-de-presa", "official", r"/comunicate-de-presa/"),
     Source("DSU", "https://www.dsu.mai.gov.ro/", "official", r"/(?:articole|stiri|comunicate)/"),
     Source("MAI", "https://www.mai.gov.ro/category/comunicate-de-presa/feed/", "official"),
-    Source("MApN", "https://www.mapn.ro/cpresa/index.php", "official", r"/cpresa/\d+_", ".row_comunicate p"),
+    Source("MApN", "https://www.mapn.ro/cpresa/index.php", "official", r"/cpresa/\d+_", ".row_comunicate p",
+           ".row_comunicate [itemprop=datePublished]"),
     Source("Guvernul României", "https://gov.ro/ro/stiri", "official", r"/ro/stiri/"),
     Source("RO-ALERT", "https://ro-alert.ro/", "official", r"/(?:mesaje|stiri|comunicate)/"),
     Source("Factual.ro", "https://www.factual.ro/feed/", "factcheck"),
@@ -220,7 +221,8 @@ def read_article(source, url, fallback_title, fallback_date, fallback_text, obse
         if website(final) != website(url):
             raise ValueError("Different publisher")
         doc = BeautifulSoup(raw.decode("utf-8", "replace"), "html.parser")
-        title = meta(doc, "og:title") or title
+        heading = doc.select_one(".row_comunicate [itemprop=name]") if source.name == "MApN" else None
+        title = meta(doc, "og:title") or (heading.get_text(" ", strip=True) if heading else title)
         published = dates(doc) or published
         if source.date_selector and (stamp := doc.select_one(source.date_selector)):
             value = stamp.get_text(" ", strip=True)
@@ -276,16 +278,17 @@ def entries(source, raw, final):
         link = clean_url(final, a["href"])
         if website(link) != website(source.url) or not re.match(source.index, unquote(urlsplit(link).path)):
             continue
-        if link in seen:
+        key = urlsplit(link).path.split("_", 1)[0] if source.name == "MApN" else link
+        if key in seen:
             continue
         title = a.get_text(" ", strip=True)
         if not title or not (relevant(title, source.regional) or source.name == "MApN"):
             continue
-        seen.add(link)
+        seen.add(key)
         yield link, title, None, ()
 
 
-def collect(source, observed):
+def collect(source, observed, event=None):
     raw, final = request(source.url)
     if website(final) != website(source.url):
         raise ValueError("Pagina a redirecționat către un alt domeniu")
@@ -294,12 +297,32 @@ def collect(source, observed):
         url = clean_url(final, href)
         if website(url) != website(source.url):
             continue
-        if published and (observed - published > timedelta(hours=36) or published - observed > timedelta(minutes=5)):
+        if published and (published - observed > timedelta(minutes=5) or
+                          (event and not event.includes(published.astimezone(LOCAL).date(), published)) or
+                          (not event and observed - published > timedelta(hours=36))):
             continue
         item = read_article(source, url, title, published, body, observed)
         if item:
             articles.append(item)
     return articles
+
+
+def collect_archive(source, page, event, observed, limit=10):
+    raw, final = request(page["url"])
+    if website(final) != website(source.url):
+        raise ValueError("Pagina a redirecționat către un alt domeniu")
+    doc = BeautifulSoup(raw.decode("utf-8", "replace"), "html.parser")
+    links = {}
+    for anchor in doc.select("a[href]"):
+        href = clean_url(final, anchor["href"])
+        title = anchor.get_text(" ", strip=True)
+        if (website(href) == website(source.url)
+                and re.match(page.get("path", source.index), unquote(urlsplit(href).path))
+                and (relevant(title, source.regional) or event.matches(title) or source.name == "MApN")):
+            links.setdefault(href, title)
+    for url in list(links)[:limit]:
+        if (item := read_article(source, url, links[url], None, (), observed)) and event.accepts(item):
+            yield item
 
 
 def read_official_post(link, citing, observed):

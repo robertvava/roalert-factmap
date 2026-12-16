@@ -1,21 +1,25 @@
 "use strict";
 
 const el = (id) => document.getElementById(id);
-const labels = {
-  confirmed: "Confirmat", disputed: "Contestat", contradicted: "Contrazis oficial", unverified: "Neverificat",
-};
-const stances = {support: "Susține", deny: "Dezminte", mention: "Menționează"};
-const time = new Intl.DateTimeFormat("ro-RO", {
-  timeZone: "Europe/Bucharest", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
-});
-const snapshotTime = new Intl.DateTimeFormat("ro-RO", {
-  timeZone: "Europe/Bucharest", dateStyle: "medium", timeStyle: "short",
-});
+const formatters = Object.fromEntries(Object.entries({ro: "ro-RO", en: "en-GB"}).map(([lang, locale]) => [
+  lang, {
+    short: new Intl.DateTimeFormat(locale, {
+      timeZone: "Europe/Bucharest", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+    }),
+    long: new Intl.DateTimeFormat(locale, {
+      timeZone: "Europe/Bucharest", dateStyle: "medium", timeStyle: "short",
+    }),
+  },
+]));
+const formatTime = (value, style = "short") => formatters[language][style].format(new Date(value));
 const staticMode = document.body.dataset.mode === "static";
 const snapshotPoll = 60_000;
 const staleAfter = 20 * 60_000;
-let dashboard, map, polygon, area, markers, counties;
+let dashboard, map, polygon, area, markers, counties, trackLayer;
 let borderData, oblasts, oblastLayer, reportLayer, aircraftData, aircraftLayer;
+let dashboardFailed = false;
+let borderFailed = false;
+const mapLabels = new Map();
 let tick = 30000;
 const oblastNames = {
   "UA-51": "Odesa", "UA-77": "Cernăuți", "UA-21": "Transcarpatia",
@@ -37,13 +41,19 @@ function sourceLink(text, url) {
   return a;
 }
 
+function sourceError(row) {
+  if (row.error_code) return t(row.error_code);
+  const code = /\bHTTP (?:Error )?(\d{3})\b/.exec(row.error)?.[1];
+  return code ? t("httpError", {code}) : t("sourceError");
+}
+
 function badge(status) {
-  return node("span", labels[status], "badge " + status);
+  return node("span", t(status), "badge " + status);
 }
 
 function stamp(item) {
-  return item.published ? "Publicat: " + time.format(new Date(item.published))
-    : "Consultat: " + time.format(new Date(item.observed));
+  return item.published ? t("published", {date: formatTime(item.published)})
+    : t("observed", {date: formatTime(item.observed)});
 }
 
 function claimLink(row, text) {
@@ -70,13 +80,13 @@ function renderRecords() {
     const item = node("details", "", "record");
     item.id = "claim-" + row.id;
     const headline = node("summary");
-    headline.append(badge(row.status), node("strong", row.text));
-    item.append(headline, node("p", row.reason));
+    headline.append(badge(row.status), node("strong", localized(row, "text")));
+    item.append(headline, node("p", localized(row, "reason")));
     const citations = node("ul");
     for (const evidence of row.evidence) {
       const li = node("li");
-      li.append(sourceLink(evidence.source, evidence.url), node("span",
-        " · " + stances[evidence.position] + " · " + (evidence.role === "official" ? "Oficial · " : "") + stamp(evidence)));
+      li.append(sourceLink(placeName(evidence.source), evidence.url), node("span",
+        " · " + t(evidence.position) + " · " + (evidence.role === "official" ? t("official") + " · " : "") + stamp(evidence)));
       citations.append(li);
     }
     item.append(citations);
@@ -85,24 +95,24 @@ function renderRecords() {
   const articleNodes = articles.map((item) => {
     const article = node("article", "", "record");
     const heading = node("div", "", "article-head");
-    heading.append(badge(item.status), sourceLink(item.title, item.url));
-    article.append(heading, node("p", item.source + " · " + stamp(item), "fine"));
+    heading.append(badge(item.status), sourceLink(localized(item, "title"), item.url));
+    article.append(heading, node("p", placeName(item.source) + " · " + stamp(item), "fine"));
     if (!item.checks.length) {
-      article.append(node("p", "Nu am identificat o afirmație verificabilă de tipul urmărit.", "fine"));
+      article.append(node("p", t("noCheck"), "fine"));
     } else {
       const checks = node("ul");
       for (const check of item.checks) {
         const row = byId.get(check.id);
         const line = node("li");
-        line.append(claimLink(row, row.text), node("span", " · " + stances[check.position] + " · " + labels[check.status]));
+        line.append(claimLink(row, localized(row, "text")), node("span", " · " + t(check.position) + " · " + t(check.status)));
         checks.append(line);
       }
       article.append(checks);
     }
     return article;
   });
-  el("claims").replaceChildren(...(claimNodes.length ? claimNodes : [node("p", "Nicio afirmație în această selecție.", "fine")]));
-  el("articles").replaceChildren(...(articleNodes.length ? articleNodes : [node("p", "Niciun articol în această selecție.", "fine")]));
+  el("claims").replaceChildren(...(claimNodes.length ? claimNodes : [node("p", t("noClaims"), "fine")]));
+  el("articles").replaceChildren(...(articleNodes.length ? articleNodes : [node("p", t("noArticles"), "fine")]));
   el("article-count").textContent = articles.length + " / " + dashboard.articles.length;
 }
 
@@ -110,83 +120,153 @@ function render() {
   const byId = new Map(dashboard.claims.map((row) => [row.id, row]));
   const facts = dashboard.narrative.map((row) => {
     const card = node("div", "", "fact");
-    card.append(node("p", row.text));
+    card.append(node("p", localized(row, "text")));
     const links = node("div", "", "chips");
-    for (const id of row.claim_ids) links.append(claimLink(byId.get(id), byId.get(id).name));
+    for (const id of row.claim_ids) links.append(claimLink(byId.get(id), placeName(byId.get(id).name)));
     card.append(links);
     return card;
   });
+  if (dashboard.event_note) {
+    const note = dashboard.event_note;
+    const card = node("div", "", "fact");
+    card.append(node("p", localized(note, "text")), sourceLink(note.source, note.url));
+    facts.unshift(card);
+  }
   el("narrative").replaceChildren(...(facts.length ? facts : [node("p", dashboard.updated
-    ? "Nu sunt încă suficiente dovezi pentru o sinteză confirmată."
-    : "Se colectează primele relatări.", "fine")]));
-  el("event-day").textContent = dashboard.day || "Dată neconfirmată";
+    ? t("noSummary")
+    : t("collectingReports"), "fine")]));
+  el("event-day").textContent = dashboard.day || t("unknownDay");
+  if (dashboard.event) el("event-day").textContent = localized(dashboard.event, "title");
   el("border").replaceChildren(...dashboard.border.map((row) => {
     const li = node("li");
-    li.append(sourceLink(row.name, row.url), node("small",
-      (row.accessible ? "Pagină accesibilă" : "Pagină indisponibilă la colectare") + " · " + time.format(new Date(row.checked))));
+    li.append(sourceLink(placeName(row.name), row.url), node("small",
+      (row.accessible ? t("pageReachable") : t("pageUnavailable")) + " · " + formatTime(row.checked)));
     return li;
   }));
   el("health").replaceChildren(...dashboard.health.map((row) => {
     const card = node("div", "", "health");
-    const state = {ok: "Accesibilă", cached: "Date din cache", unavailable: "Indisponibilă"}[row.state];
-    card.append(sourceLink(row.name, row.url), node("span", state, "health-state " + row.state),
-      node("small", row.items + " rezultate · verificat " + time.format(new Date(row.checked))));
+    const state = t(row.state);
+    const name = placeName(row.name) + (row.archive ? " · " + t("archiveSearch") : "");
+    card.append(sourceLink(name, row.url), node("span", state, "health-state " + row.state),
+      node("small", t("results", {count: row.items, date: formatTime(row.checked)})));
     if (row.last_success && row.state !== "ok") {
-      card.append(node("small", "Ultimul succes: " + time.format(new Date(row.last_success))));
+      card.append(node("small", t("lastSuccess", {date: formatTime(row.last_success)})));
     }
-    if (row.error) card.append(node("small", row.error));
+    if (row.error) card.append(node("small", sourceError(row)));
     return card;
   }));
   renderRecords();
+  renderTimelines();
   renderMap();
 }
 
 function layerVisibility() {
   el("border-live").hidden = !el("zones").checked;
   if (!map) return;
-  for (const [box, layer] of [["pins", markers], ["zones", area], ["zones", oblastLayer], ["zones", reportLayer], ["planes", aircraftLayer]]) {
+  for (const [box, layer] of [["pins", markers], ["tracks", trackLayer], ["zones", area], ["zones", oblastLayer], ["zones", reportLayer], ["planes", aircraftLayer]]) {
     if (!layer) continue;
     if (el(box).checked) layer.addTo(map);
     else map.removeLayer(layer);
   }
 }
 
+function trackDescription(waypoint) {
+  const kind = {alert: "trackAlert", downed: "trackDowned", radarLoss: "trackRadarLoss"}[waypoint.kind];
+  const county = counties?.features.find((feature) => feature.properties.code === waypoint.county);
+  const place = localized(waypoint, "place") || county?.properties.name || waypoint.county;
+  return [formatTime(waypoint.time), place, t(kind)].join(" · ");
+}
+
+function renderTimelines() {
+  const tracks = dashboard.trajectories || [];
+  el("event-tracks").hidden = !tracks.length;
+  el("track-timelines").replaceChildren(...tracks.map((track) => {
+    const section = node("section");
+    const title = node("h4", t("balloonTrack", {number: track.object}), "track-title track-" + track.object);
+    const list = node("ol", "", "track-list");
+    list.append(...track.waypoints.map((waypoint) => {
+      const li = node("li");
+      li.append(node(waypoint.last ? "strong" : "span", trackDescription(waypoint)));
+      return li;
+    }));
+    const source = node("p", "", "fine");
+    source.append(sourceLink(track.source, track.url), " · " + t(track.role));
+    section.append(title, list, source);
+    return section;
+  }));
+}
+
+function renderTracks() {
+  trackLayer.clearLayers();
+  for (const track of dashboard.trajectories || []) {
+    const color = track.object === 1 ? "#175082" : "#743d80";
+    const points = [];
+    const stops = new Map();
+    track.waypoints.forEach((waypoint, index) => {
+      const county = counties.features.find((feature) => feature.properties.code === waypoint.county);
+      const point = county?.properties.point;
+      if (!point) return;
+      if (!stops.has(waypoint.county)) stops.set(waypoint.county, {point, entries: []});
+      stops.get(waypoint.county).entries.push({waypoint, index});
+      const simultaneous = track.waypoints.filter((entry) => entry.time === waypoint.time).length > 1;
+      if (!simultaneous) points.push(point);
+    });
+    L.polyline(points, {color, weight: 3, opacity: .85, dashArray: "6 6", interactive: false}).addTo(trackLayer);
+    for (const {point, entries} of stops.values()) {
+      const popup = node("div", "", "map-popup");
+      popup.append(node("strong", t("balloonTrack", {number: track.object})));
+      for (const {waypoint, index} of entries) popup.append(node("p", (index + 1) + ". " + trackDescription(waypoint)));
+      popup.append(sourceLink(track.source, track.url), " · " + t(track.role));
+      const last = entries.some(({waypoint}) => waypoint.last);
+      const label = entries.map(({index}) => index + 1).join("/");
+      const className = "track-marker track-" + track.object + (last ? " track-last" : "");
+      L.marker(point, {
+        icon: L.divIcon({className, html: label, iconSize: [30, 22], iconAnchor: [-12, 24]}),
+        title: trackDescription(entries.at(-1).waypoint), zIndexOffset: 100,
+      }).bindPopup(popup).addTo(trackLayer);
+    }
+  }
+}
+
 function oblastLabel(alert) {
-  if (!alert) return "Stare necunoscută";
-  if (!alert.active) return "Nicio alertă activă în flux";
-  return alert.type + (alert.started ? " · început raportat " + time.format(new Date(alert.started)) : " · oră de început indisponibilă");
+  if (!alert) return t("unknown");
+  if (!alert.active) return t("noActiveAlert");
+  const start = alert.started ? t("alertStart", {date: formatTime(alert.started)}) : t("noAlertStart");
+  return t("airRaid") + " · " + start;
 }
 
 function borderHealth(row) {
-  const state = {
-    ok: "Accesibilă", partial: "Date parțiale", cached: "Date din cache", unavailable: "Indisponibilă",
-  }[row.state];
+  const state = t(row.state);
   const content = node("span");
-  content.append(sourceLink(row.name, row.url), node("span", " · " + state));
-  if (row.updated) content.append(node("span", " · date din " + time.format(new Date(row.updated))));
-  if (row.checked) content.append(node("small", "Verificat " + time.format(new Date(row.checked)) + (row.error ? " · " + row.error : "")));
+  content.append(sourceLink(placeName(row.name), row.url), node("span", " · " + state));
+  if (row.updated) content.append(node("span", " · " + t("dataFrom", {date: formatTime(row.updated)})));
+  if (row.checked) content.append(node("small", t("checked", {date: formatTime(row.checked)})));
+  if (row.error || row.error_code) content.append(node("small", sourceError(row)));
   return content;
 }
 
 function renderBorder() {
-  if (!borderData) return;
+  if (!borderData) {
+    if (borderFailed) el("feed-health").textContent = t("cannotCheckAlerts");
+    return;
+  }
   const {alerts, feed, reports, sources} = borderData;
   el("oblast-status").replaceChildren(...Object.entries(oblastNames).map(([code, name]) => {
     const item = node("li");
     const alert = alerts[code];
     const dot = node("span", "●", "oblast-dot " + (alert ? alert.active ? "active" : "inactive" : ""));
     dot.setAttribute("aria-hidden", "true");
-    item.append(dot, node("strong", name), node("span", oblastLabel(alert)));
+    item.append(dot, node("strong", placeName(name)), node("span", oblastLabel(alert)));
     return item;
   }));
-  el("feed-health").replaceChildren(...(feed.name ? [borderHealth(feed)] : [node("span", "Se verifică sursa alertelor.")]));
+  el("feed-health").replaceChildren(...(feed.name ? [borderHealth(feed)] : [node("span", t("checkingAlerts"))]));
   el("report-count").textContent = "(" + reports.length + ")";
   el("border-reports").replaceChildren(...(reports.length ? reports.map((report) => {
     const item = node("li");
-    item.append(sourceLink(report.source, report.url), node("span", " · " + report.day + " · " +
+    item.append(sourceLink(placeName(report.source), report.url), node("span", " · " + report.day + " · " +
       report.markers.map((spot) => spot.name).join(", ")));
     return item;
-  }) : [node("li", sources.length ? "Niciun comunicat eligibil disponibil." : "Se verifică arhivele oficiale.")]));
+  }) : [node("li", sources.length ? t("noReports") : t("checkingArchives"))]));
   el("border-health").replaceChildren(...sources.map((row) => {
     const item = node("li");
     item.append(borderHealth(row));
@@ -207,7 +287,7 @@ function renderBorderMap() {
     onEachFeature: (feature, layer) => {
       const popup = node("div");
       const alert = borderData.alerts[feature.properties.code];
-      popup.append(node("strong", feature.properties.name), node("p", oblastLabel(alert)));
+      popup.append(node("strong", placeName(feature.properties.name)), node("p", oblastLabel(alert)));
       if (borderData.feed.name) popup.append(borderHealth(borderData.feed));
       layer.bindPopup(popup);
     },
@@ -223,15 +303,15 @@ function renderBorderMap() {
   }
   for (const {spot, entries} of nearby.values()) {
     const popup = node("div", "", "map-popup");
-    popup.append(node("strong", spot.name + " · incidente încheiate"));
+    popup.append(node("strong", spot.name + " · " + t("closedIncidents")));
     for (const item of entries) {
       const line = node("p");
-      line.append(sourceLink(item.title, item.url), node("small", item.source + " · " + item.day));
+      line.append(sourceLink(localized(item, "title"), item.url), node("small", placeName(item.source) + " · " + item.day));
       popup.append(line);
     }
     L.marker(spot.point, {
       icon: L.divIcon({className: "marker history-marker", html: "i", iconSize: [23, 23], iconAnchor: [11, 11]}),
-      title: "Comunicate · " + spot.name,
+      title: t("reports") + " · " + spot.name,
     }).bindPopup(popup).addTo(reportLayer);
   }
   layerVisibility();
@@ -251,8 +331,8 @@ function renderMap() {
       const row = active.get(feature.properties.code);
       const popup = node("div");
       popup.append(node("strong", row?.name || feature.properties.name));
-      popup.append(node("p", row ? row.reason : "Nu avem dovezi de transmitere pentru această dată."));
-      if (row) popup.append(claimLink(row, "Verifică dovezile"));
+      popup.append(node("p", row ? localized(row, "reason") : t("noAlertEvidence")));
+      if (row) popup.append(claimLink(row, t("seeEvidence")));
       layer.bindPopup(popup);
     },
   }).addTo(map);
@@ -267,23 +347,39 @@ function renderMap() {
   }
   for (const {spot, items} of seen.values()) {
     const popup = node("div", "", "map-popup");
-    popup.append(node("strong", spot.label + " · " + items.length + (items.length === 1 ? " sursă" : " surse")));
+    popup.append(node("strong", spot.label + " · " + (items.length === 1 ? t("oneSource") : t("manySources", {count: items.length}))));
     for (const item of items) {
       const line = node("p");
-      line.append(sourceLink(item.source + " — " + item.title, item.url), node("small", stamp(item)));
+      line.append(sourceLink(placeName(item.source) + " — " + localized(item, "title"), item.url), node("small", stamp(item)));
       popup.append(line);
     }
     L.marker(spot.point, {
       icon: L.divIcon({className: "marker", html: String(items.length), iconSize: [26, 26], iconAnchor: [13, 13]}),
-      title: spot.label, alt: "Articole pentru " + spot.label,
+      title: spot.label, alt: t("articlesFor", {place: spot.label}),
     }).bindPopup(popup).addTo(markers);
   }
+  renderTracks();
 }
 
 async function geo(path) {
   const response = await fetch("./assets/" + path);
-  if (!response.ok) throw new Error("Geometrie indisponibilă");
+  if (!response.ok) throw new Error("Map geometry unavailable");
   return response.json();
+}
+
+function mapLabel(key) {
+  return L.divIcon({className: "map-label", html: t(key), iconSize: [96, 14], iconAnchor: [48, 7]});
+}
+
+function translateMapControls() {
+  for (const [selector, key] of [[".leaflet-control-zoom-in", "zoomIn"], [".leaflet-control-zoom-out", "zoomOut"],
+    [".leaflet-popup-close-button", "closePopup"]]) {
+    const control = el("map").querySelector(selector);
+    if (control) {
+      control.title = t(key);
+      control.setAttribute("aria-label", t(key));
+    }
+  }
 }
 
 async function startMap() {
@@ -297,6 +393,8 @@ async function startMap() {
     oblasts = provinces;
     el("map-empty").remove();
     map = L.map("map", {scrollWheelZoom: false, zoomSnap: 0.25, minZoom: 5, maxZoom: 10, maxBounds: [[37, 13], [53, 37]]});
+    translateMapControls();
+    map.on("popupopen", translateMapControls);
     map.fitBounds([[41.2, 19.8], [48.85, 30.95]], {padding: [16, 12]});
     L.geoJSON(context, {
       attribution: "Natural Earth",
@@ -308,35 +406,39 @@ async function startMap() {
       interactive: false,
       style: {color: "#6a766f", weight: 0.8, fill: false},
     }).addTo(map);
-    for (const [name, point] of [
-      ["UCRAINA", [48.72, 25.70]], ["R. MOLDOVA", [47.10, 29.29]], ["UNGARIA", [46.77, 20.62]],
-      ["BULGARIA", [43.30, 25.04]], ["SERBIA", [44.02, 21.96]], ["MAREA NEAGRĂ", [44.44, 30.24]],
+    for (const [key, point] of [
+      ["ukraine", [48.72, 25.70]], ["moldova", [47.10, 29.29]], ["hungary", [46.77, 20.62]],
+      ["bulgaria", [43.30, 25.04]], ["serbia", [44.02, 21.96]], ["blackSea", [44.44, 30.24]],
     ]) {
-      L.marker(point, {
-        icon: L.divIcon({className: "map-label", html: name, iconSize: [96, 14], iconAnchor: [48, 7]}),
+      mapLabels.set(key, L.marker(point, {
+        icon: mapLabel(key),
         interactive: false, keyboard: false, zIndexOffset: -1000,
-      }).addTo(map);
+      }).addTo(map));
     }
     area = L.geoJSON(border, {
       interactive: false, style: {color: "#268d91", weight: 1.1, dashArray: "6 5", fillOpacity: 0.12},
     });
     markers = L.layerGroup();
+    trackLayer = L.layerGroup();
     reportLayer = L.layerGroup();
     aircraftLayer = L.layerGroup();
     layerVisibility();
     renderBorderMap();
     renderAircraft();
+    if (dashboard) renderTimelines();
     renderMap();
   } catch {
-    if (el("map-empty")) el("map-empty").textContent = "Harta este momentan indisponibilă; verificările rămân accesibile.";
-    else el("map").prepend(node("span", "Harta este momentan indisponibilă.", "map-error"));
+    const message = el("map-empty") || node("span", "", "map-error");
+    message.dataset.i18n = message.id === "map-empty" ? "mapUnavailable" : "mapError";
+    message.textContent = t(message.dataset.i18n);
+    if (!message.parentNode) el("map").prepend(message);
   }
 }
 
 async function fetchSnapshot(name) {
   const path = staticMode ? "./data/" + name + ".json" : "/api/" + name;
   const response = await fetch(path, {cache: "no-store"});
-  if (!response.ok) throw new Error("Date indisponibile");
+  if (!response.ok) throw new Error("Snapshot unavailable");
   return response.json();
 }
 
@@ -345,27 +447,27 @@ function availableBorder(data) {
   if (data.valid_until && Date.now() < Date.parse(data.valid_until)) return data;
   return {
     ...data, alerts: {},
-    feed: {...data.feed, state: "unavailable", error: "Datele au expirat; consultați canalele oficiale."},
+    feed: {...data.feed, state: "unavailable", error_code: "expired"},
   };
 }
 
 async function refreshBorder() {
   try {
     const data = availableBorder(await fetchSnapshot("border"));
+    borderFailed = false;
     if (JSON.stringify(data) !== JSON.stringify(borderData)) {
       borderData = data;
       renderBorder();
     }
   } catch {
+    borderFailed = true;
     if (borderData) {
       borderData = {
         ...borderData, alerts: {},
-        feed: {...borderData.feed, state: "unavailable", error: "Conexiune întreruptă; starea alertelor este necunoscută."},
+        feed: {...borderData.feed, state: "unavailable", error_code: "alertConnection"},
       };
-      renderBorder();
-    } else {
-      el("feed-health").textContent = "Nu se poate verifica starea alertelor.";
     }
+    renderBorder();
   } finally {
     window.setTimeout(refreshBorder, staticMode ? snapshotPoll : 30000);
   }
@@ -376,11 +478,11 @@ function renderTimestamp(failed = false) {
   const updated = dashboard?.updated ? new Date(dashboard.updated) : null;
   const stale = updated && Date.now() - updated.getTime() > staleAfter;
   if (!updated) {
-    stamp.textContent = failed ? "Conexiune întreruptă" : "Se colectează datele";
+    stamp.textContent = failed ? t("lostConnection") : t("collectingData");
   } else {
-    const label = staticMode ? "Instantaneu colectat" : "Actualizat";
-    stamp.textContent = label + " " + snapshotTime.format(updated) + " (RO)" +
-      (stale ? " · date vechi" : "") + (failed ? " · conexiune întreruptă" : "");
+    const label = staticMode ? t("snapshotAt") : t("updated");
+    stamp.textContent = label + " " + formatTime(updated, "long") + " (RO)" +
+      (stale ? " · " + t("stale") : "") + (failed ? " · " + t("connectionLower") : "");
   }
   stamp.classList.toggle("stale", Boolean(stale || failed));
 }
@@ -392,17 +494,31 @@ async function refresh() {
       dashboard = data;
       render();
     }
+    dashboardFailed = false;
     renderTimestamp();
     tick = data.updated ? 30000 : 5000;
   } catch {
+    dashboardFailed = true;
     renderTimestamp(true);
   } finally {
     window.setTimeout(refresh, staticMode ? snapshotPoll : tick);
   }
 }
 
+translateDocument();
+renderTimestamp();
+el("language").addEventListener("change", (event) => {
+  selectLanguage(event.target.value);
+  for (const [key, label] of mapLabels) label.setIcon(mapLabel(key));
+  translateMapControls();
+  if (dashboard) render();
+  renderTimestamp(dashboardFailed);
+  renderBorder();
+  renderAircraft();
+});
 el("filter").addEventListener("change", renderRecords);
 el("pins").addEventListener("change", layerVisibility);
+el("tracks").addEventListener("change", layerVisibility);
 el("zones").addEventListener("change", layerVisibility);
 el("planes").addEventListener("change", layerVisibility);
 refreshAircraft();
@@ -411,11 +527,11 @@ refresh();
 refreshBorder();
 
 function aircraftLabel(ac) {
-  const parts = [ac.type || "tip necunoscut"];
-  if (ac.altitude_ft != null) parts.push(ac.altitude_ft === "ground" ? "la sol" : ac.altitude_ft + " ft");
+  const parts = [ac.type || t("unknownType")];
+  if (ac.altitude_ft != null) parts.push(ac.altitude_ft === "ground" ? t("onGround") : ac.altitude_ft + " ft");
   if (ac.speed_kt != null) parts.push(Math.round(ac.speed_kt) + " kt");
-  if (ac.track != null) parts.push("direcție " + Math.round(ac.track) + "°");
-  parts.push("văzut " + time.format(new Date(ac.last_seen)));
+  if (ac.track != null) parts.push(t("headingLabel", {degrees: Math.round(ac.track)}));
+  parts.push(t("lastSeen", {date: formatTime(ac.last_seen)}));
   return parts.join(" · ");
 }
 
@@ -426,16 +542,16 @@ function renderAircraft() {
     const item = node("li");
     item.append(node("strong", ac.callsign || ac.registration || ac.hex), node("span", aircraftLabel(ac)));
     return item;
-  }) : [node("li", feed.state === "ok" ? "Nicio aeronavă militară cu ADS-B public în zonă acum." : "Stare necunoscută.")]));
-  const health = feed.name ? borderHealth(feed) : node("span", "Se verifică sursa ADS-B.");
-  if (staticMode && aircraftData.updated) health.prepend(node("strong", "Poziții din instantaneul de la " + time.format(new Date(aircraftData.updated)) + ", nu în timp real · "));
+  }) : [node("li", feed.state === "ok" ? t("noAircraft") : t("unknown"))]));
+  const health = feed.name ? borderHealth(feed) : node("span", t("checkingAdsb"));
+  if (staticMode && aircraftData.updated) health.prepend(node("strong", t("positionSnapshot", {date: formatTime(aircraftData.updated)}) + " · "));
   el("aircraft-health").replaceChildren(health);
   if (!map || !aircraftLayer) return;
   aircraftLayer.clearLayers();
   for (const ac of aircraft) {
     const popup = node("div", "", "map-popup");
     popup.append(node("strong", (ac.callsign || ac.hex) + (ac.registration ? " · " + ac.registration : "")),
-      node("p", aircraftLabel(ac)), node("small", "Sursă: " + ac.source + " (ADS-B public)"));
+      node("p", aircraftLabel(ac)), node("small", t("adsbSource", {source: ac.source})));
     L.marker([ac.lat, ac.lon], {
       icon: L.divIcon({className: "aircraft-marker",
         html: `<span style="transform:rotate(${ac.track || 0}deg)">✈</span>`, iconSize: [22, 22], iconAnchor: [11, 11]}),
@@ -448,7 +564,7 @@ async function refreshAircraft() {
   try {
     aircraftData = await fetchSnapshot("aircraft");
   } catch {
-    aircraftData = {aircraft: [], feed: {name: "ADS-B", state: "unavailable", error: "Conexiune întreruptă."}};
+    aircraftData = {aircraft: [], feed: {name: "ADS-B", state: "unavailable", error_code: "connectionError"}};
   }
   renderAircraft();
   window.setTimeout(refreshAircraft, staticMode ? snapshotPoll : 30000);

@@ -1,10 +1,12 @@
 import json
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from app import Dashboard
+from event_archive import Archive, Event, DEFAULT_EVENT
 from fusion import assemble, extract
 from sources import SOURCES, Article, Source, clean_url, entries, official_profile, read_article, relevant
 
@@ -129,6 +131,48 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(row["state"], "cached")
         self.assertEqual(row["last_success"], NOW.isoformat())
         self.assertEqual(len(dashboard.snapshot["articles"]), 1)
+
+    def test_event_archive_persists_after_feed_rollover_and_seeds_static_build(self):
+        source = Source("media", "https://media.example/rss")
+        item = article("media", "Mesaje RO-ALERT transmise în zone din Cluj.")
+        unrelated = article("elsewhere", "O dronă a provocat un incendiu în Maramureș.")
+        with TemporaryDirectory() as scratch:
+            archive = Path(scratch) / "archive.json"
+            dashboard = Dashboard(archive)
+            with (patch("app.SOURCES", [source]), patch("app.BORDER_OFFICIAL", []),
+                  patch("app.datetime") as clock, patch("app.collect", side_effect=[[item, unrelated], []])):
+                clock.now.side_effect = [NOW, NOW + timedelta(days=3)]
+                dashboard.refresh()
+                dashboard.refresh()
+            self.assertEqual(len(dashboard.archive.rows), 2)
+            self.assertEqual([row["source"] for row in dashboard.snapshot["articles"]], ["media"])
+            self.assertEqual(Dashboard(archive).snapshot["articles"], dashboard.snapshot["articles"])
+            seed = Path(scratch) / "dashboard.json"
+            seed.write_text(json.dumps({"archive": list(dashboard.archive.rows.values())}))
+            self.assertEqual(Dashboard(seed=seed).snapshot["articles"], dashboard.snapshot["articles"])
+            legacy = {**dashboard.snapshot["articles"][0], "checks": [], "title": "Relatare despre incident",
+                      "url": "https://media.example/alerte-ro-alert-cluj"}
+            seed.write_text(json.dumps({"articles": [legacy], "claims": []}))
+            self.assertEqual(Dashboard(seed=seed).snapshot["articles"][0]["url"], legacy["url"])
+            self.assertEqual(dashboard.snapshot["day"], "2026-12-15")
+
+    def test_historical_waypoints_keep_objects_and_outcomes_separate(self):
+        snapshot = Dashboard().snapshot
+        first, second = snapshot["trajectories"]
+        for track, endpoint in [(first, ("downed", "RO-MH")), (second, ("radarLoss", "RO-OT"))]:
+            self.assertEqual(track["role"], "official")
+            points = track["waypoints"]
+            self.assertEqual([p["time"] for p in points], sorted(p["time"] for p in points))
+            self.assertEqual((points[-1]["kind"], points[-1]["county"]), endpoint)
+            self.assertTrue(points[-1]["last"])
+        self.assertIn("border crossing", snapshot["event_note"]["text_en"])
+
+    def test_archive_deduplicates_alternate_ministry_links(self):
+        archive = Archive(None, None, Event(DEFAULT_EVENT))
+        links = ["https://www.mapn.ro/cpresa/19522_title", "https://www.mapn.ro/cpresa/19522_other-title"]
+        archive.merge({"url": url, "events": []} for url in links)
+        self.assertEqual(len(archive.rows), 1)
+        self.assertFalse(archive.needs_article(links[0]))
 
     def test_local_geo_has_all_counties_and_both_cross_border_bands(self):
         def features(name):

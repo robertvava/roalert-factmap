@@ -4,90 +4,100 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#112923">
-  <title>RO-ALERT FactMap · Monitor de informare publică</title>
+  <title data-i18n="pageTitle">RO-ALERT FactMap · Monitor de informare publică</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="./assets/style.css">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script defer src="./assets/i18n.js"></script>
   <script defer src="./assets/app.js"></script>
 </head>
 <body data-mode="api">
   <header>
     <div class="mast wrap">
-      <a class="brand" href="./" aria-label="RO-ALERT FactMap, pagina principală"><span class="signal">◉</span> RO-ALERT <b>FactMap</b></a>
-      <nav aria-label="Navigare"><a href="#harta">Hartă</a><a href="#verificari">Verificări</a><a href="#surse">Surse</a></nav>
-      <span class="stamp" id="refreshed" aria-live="polite">Se încarcă datele</span>
+      <a class="brand" href="./" aria-label="RO-ALERT FactMap, pagina principală" data-i18n-label="home"><span class="signal">◉</span> RO-ALERT <b>FactMap</b></a>
+      <nav aria-label="Navigare" data-i18n-label="navigation"><a href="#harta" data-i18n="mapNav">Hartă</a><a href="#verificari" data-i18n="checksNav">Verificări</a><a href="#surse" data-i18n="sourcesNav">Surse</a></nav>
+      <span class="stamp" id="refreshed" aria-live="polite">Se colectează datele</span>
+      <select id="language" aria-label="Limba" data-i18n-label="language">
+        <option value="ro" lang="ro">RO</option><option value="en" lang="en">EN</option>
+      </select>
     </div>
   </header>
   <main class="wrap">
     <section class="intro">
       <div>
-        <div class="eyebrow">OBSERVATOR DE INFORMARE PUBLICĂ</div>
-        <h1>Alerte și fapte verificate</h1>
-        <p>Comparăm relatările din România și Bulgaria cu informările autorităților și arătăm unde au fost raportate mesaje RO-ALERT.</p>
+        <div class="eyebrow" data-i18n="eyebrow">OBSERVATOR DE INFORMARE PUBLICĂ</div>
+        <h1 data-i18n="heading">Alerte și fapte verificate</h1>
+        <p data-i18n="intro">Comparăm relatările din România și Bulgaria cu informările autorităților și arătăm unde au fost raportate mesaje RO-ALERT.</p>
       </div>
-      <aside>Nu este un canal oficial de avertizare. Respectați mesajele primite pe telefon și indicațiile autorităților.</aside>
+      <aside data-i18n="warning">Nu este un canal oficial de avertizare. Respectați mesajele primite pe telefon și indicațiile autorităților.</aside>
     </section>
     <div class="top-grid">
       <section class="panel map-panel" id="harta" aria-labelledby="map-title">
-        <div class="section-head"><div><div class="eyebrow">01 / GEOGRAFIE</div><h2 id="map-title">Harta alertelor</h2></div><span class="day" id="event-day">—</span></div>
+        <div class="section-head"><div><div class="eyebrow" data-i18n="geography">01 / GEOGRAFIE</div><h2 id="map-title" data-i18n="alertMap">Harta alertelor</h2></div><span class="day" id="event-day">—</span></div>
         <div class="map-controls">
-          <label><input type="checkbox" id="pins" checked> Articole</label>
-          <label><input type="checkbox" id="zones" checked> Zonă de frontieră · 100 km</label>
-          <label><input type="checkbox" id="planes" checked> Aeronave militare (ADS-B)</label>
+          <label><input type="checkbox" id="pins" checked> <span data-i18n="articles">Articole</span></label>
+          <label><input type="checkbox" id="tracks" checked> <span data-i18n="eventTracks">Cronologia incidentului</span></label>
+          <label><input type="checkbox" id="zones" checked> <span data-i18n="zone">Zonă de frontieră · 100 km</span></label>
+          <label><input type="checkbox" id="planes" checked> <span data-i18n="planes">Aeronave militare (ADS-B)</span></label>
         </div>
-        <div id="map" aria-label="Hartă a județelor și a alertelor"><span id="map-empty">Se încarcă harta…</span></div>
+        <div id="map" aria-label="Hartă a județelor și a alertelor" data-i18n-label="mapAria"><span id="map-empty" data-i18n="mapLoading">Se încarcă harta…</span></div>
         <div class="legend">
-          <span><i class="confirmed"></i> Alertă confirmată</span><span><i class="unverified"></i> Raportată / contestată</span>
-          <span><i class="pin"></i> Localitate / punct reprezentativ al județului sau al regiunii</span>
+          <span><i class="confirmed"></i> <span data-i18n="alertConfirmed">Alertă confirmată</span></span><span><i class="unverified"></i> <span data-i18n="reportedDisputed">Raportată / contestată</span></span>
+          <span><i class="pin"></i> <span data-i18n="locality">Localitate / punct reprezentativ al județului sau al regiunii</span></span>
         </div>
-        <p class="fine">Colorarea unui județ nu indică aria exactă sau starea actuală a avertizării.</p>
+        <p class="fine" data-i18n="mapExplanation">Colorarea unui județ nu indică aria exactă sau starea actuală a avertizării.</p>
       </section>
       <section class="panel narrative" aria-labelledby="summary-title">
-        <div class="section-head"><div><div class="eyebrow">02 / SINTEZĂ</div><h2 id="summary-title">Ce știm</h2></div></div>
-        <div id="narrative"><p>Se colectează primele relatări.</p></div>
+        <div class="section-head"><div><div class="eyebrow" data-i18n="summaryEyebrow">02 / SINTEZĂ</div><h2 id="summary-title" data-i18n="whatWeKnow">Ce știm</h2></div></div>
+        <div id="narrative"><p data-i18n="collectingReports">Se colectează primele relatări.</p></div>
+        <section id="event-tracks" class="border-info" hidden>
+          <h3 data-i18n="eventTracks">Cronologia incidentului</h3>
+          <p class="fine" data-i18n="trackExplanation">Liniile leagă zone raportate, nu poziții radar sau trasee exacte. Marcajele sunt la nivel de județ.</p>
+          <div id="track-timelines"></div>
+        </section>
         <div class="border-info">
-          <h3>Informare civilă la frontieră</h3>
-          <p>Banda de 100 km este orientativă. Alertele civile sunt afișate la nivel de regiune. <span data-api-only>Aeronavele militare apar doar dacă își transmit public poziția prin ADS-B; dronele și majoritatea aeronavelor militare nu o transmit.</span><span data-static-only hidden>Datele sunt publicate periodic, nu în timp real.</span></p>
+          <h3 data-i18n="borderInfo">Informare civilă la frontieră</h3>
+          <p><span data-i18n="borderExplanation">Banda de 100 km este orientativă. Alertele civile sunt afișate la nivel de regiune.</span> <span data-api-only data-i18n="aircraftExplanation">Aeronavele militare apar doar dacă își transmit public poziția prin ADS-B; dronele și majoritatea aeronavelor militare nu o transmit.</span><span data-static-only hidden data-i18n="staticExplanation">Datele sunt publicate periodic, nu în timp real.</span></p>
           <div id="border-live">
-            <h4>Alerte aeriene civile · Ucraina</h4>
-            <ul id="oblast-status" class="oblast-status" aria-live="polite"><li>Se colectează stările alertelor.</li></ul>
+            <h4 data-i18n="civilAlerts">Alerte aeriene civile · Ucraina</h4>
+            <ul id="oblast-status" class="oblast-status" aria-live="polite"><li data-i18n="collectingAlerts">Se colectează stările alertelor.</li></ul>
             <p id="feed-health" class="fine"></p>
-            <h4>Aeronave militare · România, Bulgaria și zona de 100 km · ADS-B public</h4>
-            <ul id="aircraft-list" class="oblast-status" aria-live="polite"><li>Se colectează pozițiile.</li></ul>
+            <h4 data-i18n="aircraftHeading">Aeronave militare · România, Bulgaria și zona de 100 km · ADS-B public</h4>
+            <ul id="aircraft-list" class="oblast-status" aria-live="polite"><li data-i18n="collectingAircraft">Se colectează pozițiile.</li></ul>
             <p id="aircraft-health" class="fine"></p>
             <details class="border-details" id="report-list">
-              <summary>Comunicate oficiale · incidente încheiate <span id="report-count"></span></summary>
-              <p>Arhivă pe 30 de zile, cu întârziere de cel puțin 24 de ore de la data publicării. Punctele sunt aproximative, la nivel de județ sau raion.</p>
+              <summary><span data-i18n="closedReports">Comunicate oficiale · incidente încheiate</span> <span id="report-count"></span></summary>
+              <p data-i18n="archiveExplanation">Arhivă pe 30 de zile, cu întârziere de cel puțin 24 de ore de la data publicării. Punctele sunt aproximative, la nivel de județ sau raion.</p>
               <ul id="border-reports"></ul>
               <ul id="border-health"></ul>
             </details>
           </div>
-          <details class="border-details"><summary>Canale oficiale de informare civilă</summary><ul id="border"></ul></details>
+          <details class="border-details"><summary data-i18n="civilChannels">Canale oficiale de informare civilă</summary><ul id="border"></ul></details>
         </div>
       </section>
     </div>
     <section class="panel records" id="verificari">
       <div class="section-head">
-        <div><div class="eyebrow">03 / DOVEZI</div><h2>Verificări și articole</h2></div>
-        <label class="filter">Verdict <select id="filter">
-          <option value="all">Toate</option><option value="confirmed">Confirmat</option>
-          <option value="disputed">Contestat</option><option value="contradicted">Contrazis oficial</option>
-          <option value="unverified">Neverificat</option>
+        <div><div class="eyebrow" data-i18n="evidenceEyebrow">03 / DOVEZI</div><h2 data-i18n="checksHeading">Verificări și articole</h2></div>
+        <label class="filter"><span data-i18n="verdict">Verdict</span> <select id="filter">
+          <option value="all" data-i18n="all">Toate</option><option value="confirmed" data-i18n="confirmed">Confirmat</option>
+          <option value="disputed" data-i18n="disputed">Contestat</option><option value="contradicted" data-i18n="contradicted">Contrazis oficial</option>
+          <option value="unverified" data-i18n="unverified">Neverificat</option>
         </select></label>
       </div>
-      <p class="fine">Verdictele automate se referă doar la afirmațiile listate, nu la întregul articol. Absența unei confirmări nu este o dezmințire.</p>
+      <p class="fine" data-i18n="verdictExplanation">Verdictele automate se referă doar la afirmațiile listate, nu la întregul articol. Absența unei confirmări nu este o dezmințire.</p>
       <div id="claims"></div>
-      <h3>Articole analizate <span class="count" id="article-count"></span></h3>
+      <h3><span data-i18n="reviewed">Articole analizate</span> <span class="count" id="article-count"></span></h3>
       <div id="articles"></div>
     </section>
     <section class="panel records" id="surse">
-      <div class="section-head"><div><div class="eyebrow">04 / MONITORIZARE</div><h2>Starea surselor</h2></div></div>
-      <p class="fine">„Accesibilă” nu înseamnă că sursa publică informații despre incident. Dacă accesul eșuează, afișăm ultima colectare disponibilă.</p>
+      <div class="section-head"><div><div class="eyebrow" data-i18n="monitorEyebrow">04 / MONITORIZARE</div><h2 data-i18n="sourceHealth">Starea surselor</h2></div></div>
+      <p class="fine" data-i18n="sourceExplanation">„Accesibilă” nu înseamnă că sursa publică informații despre incident. Dacă accesul eșuează, afișăm ultima colectare disponibilă.</p>
       <div id="health" class="health-grid"></div>
     </section>
   </main>
-  <footer class="wrap">RO-ALERT FactMap · <a href="https://ro-alert.ro/" target="_blank" rel="noopener noreferrer">Canal oficial RO-ALERT</a> · <a href="https://www.geoboundaries.org/" target="_blank" rel="noopener noreferrer">geoBoundaries / World Bank CC BY 4.0</a> · <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a></footer>
+  <footer class="wrap">RO-ALERT FactMap · <a href="https://ro-alert.ro/" target="_blank" rel="noopener noreferrer" data-i18n="officialChannel">Canal oficial RO-ALERT</a> · <a href="https://www.geoboundaries.org/" target="_blank" rel="noopener noreferrer">geoBoundaries / World Bank CC BY 4.0</a> · <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a></footer>
 </body>
 </html>

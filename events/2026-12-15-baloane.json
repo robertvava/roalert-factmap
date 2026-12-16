@@ -1,0 +1,72 @@
+{
+  "start": "2026-12-15T19:00:00+02:00",
+  "end": "2026-12-17T00:00:00+02:00",
+  "title": "RO-ALERT · Incidentele cu baloane din 15 decembrie",
+  "title_en": "RO-ALERT · December 15 balloon incidents",
+  "keywords": ["ro-alert", "ro alert", "alerta aeriana", "balon meteorologic", "baloane", "dispozitiv aerostatic", "obiect aerian", "balonul", "un balon", "incendiul din maramures", "bubuituri puternice s au auzit in prahova"],
+  "archive_pages": [
+    {"source": "Digi24", "url": "https://www.digi24.ro/cautare?q=balon", "path": "/stiri/.+-[0-9]+$"},
+    {"source": "HotNews", "url": "https://hotnews.ro/?s=RO-Alert", "path": "/[^/]+-[0-9]+$"},
+    {"source": "G4Media", "url": "https://www.g4media.ro/?s=balon", "path": "/[^/]+\\.html$"},
+    {"source": "AGERPRES", "url": "https://agerpres.ro/social", "path": "/[^/]+/2026/12/(?:15|16)/"},
+    {"source": "Mediafax", "url": "https://www.mediafax.ro/?s=balon", "path": "/[^/]+/[^/]+-[0-9]+$"},
+    {"source": "Adevărul", "url": "https://adevarul.ro/tag/ro-alert", "path": "/stiri-interne/.+\\.html$"},
+    {"source": "Libertatea", "url": "https://www.libertatea.ro/stiri", "path": "/stiri/[^/]+-[a-z0-9]+$"},
+    {"source": "MApN", "url": "https://www.mapn.ro/cpresa/index.php", "path": "/cpresa/19522_"},
+    {"source": "IGSU", "url": "https://igsu.ro/comunicate-de-presa"}
+  ],
+  "note": {
+    "supersedes": ["lost:RO"],
+    "text": "Primele relatări, citând MApN, au spus că primul obiect nu mai era vizibil pe radar în sudul județului Dolj. Bilanțul oficial din 16 decembrie precizează că primul obiect a fost doborât în zona Cujmir (Mehedinți), iar al doilea a dispărut de pe radar la est de Caracal (Olt). Pierderea contactului radar nu demonstrează trecerea frontierei.",
+    "text_en": "Early reports citing the Romanian defence ministry said the first object was no longer visible on radar in southern Dolj. The ministry’s December 16 review says the first object was brought down near Cujmir (Mehedinți) and the second disappeared from radar east of Caracal (Olt). Loss of radar contact does not establish a border crossing.",
+    "source": "MApN",
+    "url": "https://www.mapn.ro/cpresa/19522_informa%C8%9Bie-de-presa"
+  },
+  "trajectories": [
+    {
+      "object": 1, "source": "MApN", "role": "official",
+      "url": "https://www.mapn.ro/cpresa/19522_informa%C8%9Bie-de-presa",
+      "waypoints": [
+        {"county": "RO-MM", "time": "2026-12-15T19:44:00+02:00", "kind": "alert"},
+        {"county": "RO-BN", "time": "2026-12-15T20:08:00+02:00", "kind": "alert"},
+        {"county": "RO-CJ", "time": "2026-12-15T20:18:00+02:00", "kind": "alert"},
+        {"county": "RO-AB", "time": "2026-12-15T20:49:00+02:00", "kind": "alert"},
+        {"county": "RO-SB", "time": "2026-12-15T21:07:00+02:00", "kind": "alert"},
+        {"county": "RO-HD", "time": "2026-12-15T21:20:00+02:00", "kind": "alert"},
+        {"county": "RO-GJ", "time": "2026-12-15T21:24:00+02:00", "kind": "alert"},
+        {"county": "RO-DJ", "time": "2026-12-15T21:52:00+02:00", "kind": "alert"},
+        {"county": "RO-MH", "time": "2026-12-15T21:52:00+02:00", "kind": "alert"},
+        {"county": "RO-MH", "time": "2026-12-15T22:10:00+02:00", "kind": "downed", "place": "Zona Cujmir", "place_en": "Cujmir area", "last": true}
+      ]
+    },
+    {
+      "object": 2, "source": "MApN", "role": "official",
+      "url": "https://www.mapn.ro/cpresa/19522_informa%C8%9Bie-de-presa",
+      "waypoints": [
+        {"county": "RO-SV", "time": "2026-12-15T22:09:00+02:00", "kind": "alert"},
+        {"county": "RO-MS", "time": "2026-12-15T22:52:00+02:00", "kind": "alert"},
+        {"county": "RO-HR", "time": "2026-12-15T23:22:00+02:00", "kind": "alert", "place": "Vestul județului Harghita", "place_en": "Western Harghita County"},
+        {"county": "RO-BV", "time": "2026-12-15T23:49:00+02:00", "kind": "alert"},
+        {"county": "RO-AG", "time": "2026-12-16T00:26:00+02:00", "kind": "alert"},
+        {"county": "RO-OT", "time": "2026-12-16T01:52:00+02:00", "kind": "radarLoss", "place": "La est de Caracal", "place_en": "East of Caracal", "last": true}
+      ]
+    }
+  ],
+  "archive_articles": [
+    {"source": "Digi24", "url": "https://www.digi24.ro/stiri/bubuituri-puternice-auzite-in-ploiesti-dupa-mesajul-ro-alert-privind-o-tinta-aeriana-mapn-explica-ce-s-a-intamplat-4081345"},
+    {"source": "HotNews", "url": "https://hotnews.ro/mesaje-ro-alert-trimise-in-trei-judete-din-nordul-tarii-a-fost-detectata-o-tinta-aeriana-ce-au-raportat-pilotii-de-pe-f-16-2433293"},
+    {"source": "HotNews", "url": "https://hotnews.ro/anuntul-mai-dupa-mesajele-ro-alert-din-7-judete-atentie-informatii-false-care-pot-produce-panica-ce-fake-news-se-propaga-2433368"},
+    {"source": "AGERPRES", "url": "https://agerpres.ro/social/2026/12/15/mapn-un-al-doilea-balon-posibil-meteorologic-a-patruns-in-spatiul-aerian-national-din-suceava-ro-ale--1622790"},
+    {"source": "AGERPRES", "url": "https://agerpres.ro/social/2026/12/15/mapn-alerta-aeriana-extinsa-si-in-judetele-mehedinti-si-dolj-posibilul-balon-meteorologic-ajungand-d--1622782"},
+    {"source": "AGERPRES", "url": "https://agerpres.ro/social/2026/12/15/mai-avertizeaza-circula-informatii-false-despre-un-incendiu-provocat-de-o-drona-prabusita-in-maramur--1622778"},
+    {"source": "AGERPRES", "url": "https://agerpres.ro/social/2026/12/15/mesaje-ro-alert-transmise-si-in-judetele-alba-si-sibiu-privind-posibilitatea-caderii-unor-obiecte-ae--1622775"},
+    {"source": "Mediafax", "url": "https://www.mediafax.ro/aparare/alerte-aeriene-in-romania-ministrul-apararii-confirma-ca-un-balon-traverseaza-tara-pilotii-de-pe-f-16-l-au-identificat-il-vad-il-escorteaza-23860526"},
+    {"source": "Mediafax", "url": "https://www.mediafax.ro/social/raed-arafat-dezminte-informatiile-care-asociaza-incendiul-din-maramures-si-bubuiturile-din-ploiesti-cu-incursiunea-dronelor-in-spatiul-aerian-al-romaniei-23860518"},
+    {"source": "Adevărul", "url": "https://adevarul.ro/stiri-interne/evenimente/noi-mesaje-ro-alert-an-transilvania-au-fost-2579446.html"},
+    {"source": "Adevărul", "url": "https://adevarul.ro/stiri-interne/evenimente/informatii-false-despre-o-drona-prabusita-peste-o-2579445.html"},
+    {"source": "Adevărul", "url": "https://adevarul.ro/stiri-interne/evenimente/ro-alert-in-cluj-cetatenii-avertizati-cu-privire-2579433.html"},
+    {"source": "Libertatea", "url": "https://www.libertatea.ro/stiri/alerta-extrema-ro-alert-maramures-alarma-aeriana-posibila-incursiune-drone-1jlfzfy"},
+    {"source": "Libertatea", "url": "https://www.libertatea.ro/stiri/unul-dintre-baloanele-urmarite-de-avioane-f-16-a-fost-doborat-cu-o-racheta-in-mehedinti-hg8mlxs"},
+    {"source": "MApN", "url": "https://www.mapn.ro/cpresa/19522_informa%C8%9Bie-de-presa"}
+  ]
+}

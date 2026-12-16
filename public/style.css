@@ -26,6 +26,7 @@ nav { display: flex; gap: 24px; }
 nav a { color: #eeeae0; text-decoration: none; font-size: .9rem; }
 .stamp { border: 1px solid #426154; padding: 4px 10px; border-radius: 20px; font-size: .78rem; color: #e8eee6; }
 .stamp.stale { border-color: #f7a38a; color: #ffd9c6; }
+#language { background: #112923; color: #fcfbf4; border: 1px solid #628478; border-radius: 5px; padding: 4px; }
 .intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 27px 0 22px; }
 .eyebrow { color: #426357; font-size: .68rem; letter-spacing: .16em; font-weight: 800; }
 h1, h2 { margin: 0; line-height: 1.1; font-family: Georgia, serif; font-weight: 650; }
@@ -54,6 +55,12 @@ small, .map-popup small { display: block; color: var(--muted); font-size: .75rem
 .legend .confirmed { background: #b83828; }
 .legend .unverified { background: #9d6018; }
 .legend .pin { border-radius: 50%; background: #163e36; }
+.track-1 { --track-color: #175082; }
+.track-2 { --track-color: #743d80; }
+.track-marker { background: var(--track-color); color: white; border-radius: 12px; text-align: center; font-weight: 750; line-height: 22px; }
+.track-last { outline: 2px solid var(--track-color); outline-offset: 2px; }
+.track-title { color: var(--track-color); }
+.track-list { padding-left: 1.4rem; font-size: .83rem; }
 .fine { margin-bottom: 0; color: var(--muted); font-size: .82rem; }
 .fact { margin-bottom: 9px; padding: 10px 12px; border-left: 3px solid #5e8f77; background: #eef2e8; border-radius: 5px; font-size: .91rem; }
 .fact p { margin-bottom: 5px; }
