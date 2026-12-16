@@ -24,6 +24,7 @@ class Source:
     content: str = ""
     date_selector: str = ""
     regional: bool = False
+    lead_meta: bool = False
 
 
 SOURCES = (
@@ -34,11 +35,21 @@ SOURCES = (
     Source("Mediafax", "https://www.mediafax.ro/feed"),
     Source("Adevărul", "https://adevarul.ro/rss/index"),
     Source("Libertatea", "https://www.libertatea.ro/feed"),
+    Source("Actual Mehedinți", "https://www.actualmehedinti.ro/", index=r"/(?:eveniment|focus)/[^/]+/$",
+           content=".entry-content p"),
+    Source("Aktual24", "https://www.aktual24.ro/", index=r"/[^/]+/$", content=".single__text p",
+           lead_meta=True),
+    Source("Gândul", "https://www.gandul.ro/", index=r"/actualitate/[^/]+-\d+$",
+           content=".mg-x-auto > p"),
     Source("Euronews România", "https://www.euronews.ro/", index=r"/articole/", content="article p, main p"),
     Source("Antena 3 CNN", "https://www.antena3.ro/rss"),
     Source("Realitatea", "https://www.realitatea.net/access/share/feeds/rss/homepage.xml"),
     Source("Recorder", "https://recorder.ro/feed/"),
     Source("IGSU", "https://igsu.ro/comunicate-de-presa", "official", r"/comunicate-de-presa/"),
+    Source("ISU Mehedinți", "https://isumh.igsu.ro/comunicate-de-presa", "official", r"/comunicate-de-presa/"),
+    Source("IPJ Mehedinți", "https://mh.politiaromana.ro/ro/stiri-si-media/stiri", "official",
+           r"/ro/stiri-si-media/stiri/"),
+    Source("Ministerul Public", "https://www.mpublic.ro/ro/justitie/comunicate", "official", r"/ro/content/"),
     Source("DSU", "https://www.dsu.mai.gov.ro/", "official", r"/(?:articole|stiri|comunicate)/"),
     Source("MAI", "https://www.mai.gov.ro/category/comunicate-de-presa/feed/", "official"),
     Source("MApN", "https://www.mapn.ro/cpresa/index.php", "official", r"/cpresa/\d+_", ".row_comunicate p",
@@ -108,6 +119,8 @@ AIR_OBJECT = re.compile(
     r"|unidentified (?:flying |aerial )?objects?|дрон\w*|безпилот\w*|балон\w*|нло|неидентифициран\w* (?:летящ\w* )?обект\w*)\b"
 )
 AIRSPACE = re.compile(r"\b(?:airspace|spati\w* aerian\w*|въздушно(?:то)? пространство)\b")
+DEBRIS = re.compile(r"\b(?:restur\w*|fragment\w*|epav\w*|debris|wreckage|отломки\w*|останки\w*|фрагмент\w*)\b")
+DEBRIS_OBJECT = re.compile(r"\b(?:rachet\w*|rocket\w*|missil\w*|ракет\w*|metalic\w*|metal\w*)\b")
 INCIDENT_REGION = re.compile(
     r"\b(?:romani\w*|romanesc\w*|romanesti|bulgari\w*|bulgar\w*|serbi\w*|serbesc|"
     r"румън\w*|българ\w*|сърб\w*|danube|dunare\w*|дунав\w*)\b"
@@ -116,6 +129,8 @@ INCIDENT_REGION = re.compile(
 
 def relevant(value, regional=False):
     text = normalize_multilingual(value)
+    if DEBRIS.search(text) and (AIR_OBJECT.search(text) or DEBRIS_OBJECT.search(text)):
+        return True
     if ALERT.search(text) or re.search(r"\b(?:romanian (?:air )?alert|румънск\w* (?:въздушна )?тревога)\b", text):
         return True
     if AIR_OBJECT.search(text) and (AIRSPACE.search(text) or (regional and INCIDENT_REGION.search(text))):
@@ -222,6 +237,8 @@ def read_article(source, url, fallback_title, fallback_date, fallback_text, obse
             raise ValueError("Different publisher")
         doc = BeautifulSoup(raw.decode("utf-8", "replace"), "html.parser")
         heading = doc.select_one(".row_comunicate [itemprop=name]") if source.name == "MApN" else None
+        if not heading and not title:
+            heading = doc.find("h1")
         title = meta(doc, "og:title") or (heading.get_text(" ", strip=True) if heading else title)
         published = dates(doc) or published
         if source.date_selector and (stamp := doc.select_one(source.date_selector)):
@@ -231,6 +248,8 @@ def read_article(source, url, fallback_title, fallback_date, fallback_text, obse
         selected = doc.select(source.content or "article p, main p, .entry-content p, .article-content p")
         paragraphs = tuple(p.get_text(" ", strip=True) for p in selected[:80] if p.get_text(" ", strip=True))
         body = paragraphs or body
+        if source.lead_meta and (lead := meta(doc, "og:description")):
+            body = (lead, *body)
         if not body:
             body = (meta(doc, "og:description", "description"),)
         links = tuple(dict.fromkeys(

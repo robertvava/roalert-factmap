@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
-from sources import AIR_OBJECT, AIRSPACE, ALERT, RUMOR, Article, normalize, normalize_multilingual
+from sources import AIR_OBJECT, AIRSPACE, ALERT, DEBRIS, RUMOR, Article, normalize, normalize_multilingual
 
 GEO = Path(__file__).parent / "public" / "counties.geojson"
 COUNTIES = {f["properties"]["code"]: f["properties"] for f in json.loads(GEO.read_text())["features"]}
@@ -31,6 +31,24 @@ PLACES = {
     "Alba Iulia": (46.0670, 23.5700, "RO-AB"),
     "Sibiu": (45.7983, 24.1256, "RO-SB"),
 }
+DEBRIS_PLACES = {"Braniștea": (44.24333, 22.97167), "Cujmir": (44.21028, 22.92722)}
+DEBRIS_KINDS = {
+    "missile": (r"rachet\w*|missil\w*|rocket\w*|ракет\w*", "o rachetă", "a missile or rocket"),
+    "drone": (r"dron\w*|дрон\w*|безпилот\w*", "o dronă", "a drone"),
+    "balloon": (r"balon\w*|balloon\w*|балон\w*", "un balon", "a balloon"),
+}
+DEBRIS_FIND = re.compile(r"\b(?:gasit\w*|descoperit\w*|descopera|identificat\w*|found|discover\w*|намерен\w*|открит\w*)\b")
+DEBRIS_UNCERTAIN = re.compile(
+    r"\b(?:ar proveni|pot proveni|posibil\w*|par sa|a crezut|ipotez\w*|nu este clar|ramane de stabilit"
+    r"|pe surse|may|might|could|possible|suspected|възможно|вероятно)\b"
+)
+DEBRIS_DENIED = re.compile(r"\b(?:nu (?:au fost gasit\w*|s-au gasit|a fost gasit\w*|provin\w*|sunt)"
+                           r"|not (?:found|from)|did not (?:find|come from)|не (?:са открити|произхождат))\b")
+DEBRIS_TYPE = re.compile(
+    r"\b(?:fragment\w*|restur\w*|epav\w*|debris|wreckage|отломки\w*|фрагмент\w*)\b"
+    r"[^.;?!]{0,125}?(?:provin\w* (?:de la|din)|de la|din|de|from|от)\s+(?:o |un |a |the )?"
+    r"(?P<object>" + "|".join(f"(?:{pattern})" for pattern, _, _ in DEBRIS_KINDS.values()) + r")\b"
+)
 BG_OBLASTS = {
     f["properties"]["code"]: f["properties"]
     for f in json.loads(GEO.with_name("bulgaria-oblasts.geojson").read_text(encoding="utf-8"))["features"]
@@ -173,10 +191,40 @@ def airspace_claims(text):
                                 yield (kind, code), stance
 
 
+def debris_claims(blocks):
+    place = None
+    for raw in blocks:
+        text = normalize_multilingual(raw)
+        if not DEBRIS.search(text):
+            continue
+        locations = [name for name in DEBRIS_PLACES
+                     if re.search(r"\b" + normalize(name) + r"\b", text)]
+        stance = "deny" if DEBRIS_DENIED.search(text) else "mention" if DEBRIS_UNCERTAIN.search(text) else "support"
+        if len(locations) == 1 and (discovery := DEBRIS_FIND.search(text)):
+            place = locations[0]
+            speculative = DEBRIS_UNCERTAIN.search(text[:discovery.start()])
+            yield ("debris-found", place), ("deny" if stance == "deny" else "mention" if speculative else "support")
+        if not place or (locations and locations != [place]):
+            continue
+        for match in DEBRIS_TYPE.finditer(text):
+            kind = next(key for key, (pattern, _, _) in DEBRIS_KINDS.items()
+                        if re.fullmatch(pattern, match["object"]))
+            yield ("debris-type-" + kind, place), stance
+            if kind == "missile" and re.search(r"\b(?:care a doborat|cu care .{0,45}doborat|lansat\w* de (?:avion|un avion)|used to bring down|fired by)\b",
+                                               text[match.end():]):
+                yield ("debris-origin-interception", place), stance
+
+
 def extract(item):
     claims = {}
     spots = set()
     blocks = sentences(item)
+    debris = defaultdict(set)
+    for key, stance in debris_claims(blocks):
+        debris[key].add(stance)
+    for key, positions in debris.items():
+        for stance in positions - ({"mention"} if positions & {"support", "deny"} else set()):
+            claims[key, stance] = False
     for index, raw in enumerate(blocks):
         multilingual = normalize_multilingual(raw)
         text = normalize(raw)
@@ -368,6 +416,17 @@ def assemble_records(records, day, superseded=()):
                     "text_en": f'{prefix_en} the claim: “{text_en}.”',
                     "claim_ids": [":".join(key)],
                 })
+        elif kind.startswith("debris-"):
+            name = code
+            if kind == "debris-found":
+                text, text_en = f"Fragmente găsite în zona {name}", f"Debris found in the {name} area"
+            elif kind == "debris-origin-interception":
+                text = f"Fragmentele din zona {name} provin de la racheta utilizată la interceptare"
+                text_en = f"Debris in the {name} area came from the missile used in the interception"
+            else:
+                _, ro, en = DEBRIS_KINDS[kind.removeprefix("debris-type-")]
+                text = f"Fragmentele din zona {name} provin de la {ro}"
+                text_en = f"Debris in the {name} area came from {en}"
         else:
             name = NAMES[code]
             if kind == "alert":
@@ -377,7 +436,8 @@ def assemble_records(records, day, superseded=()):
                 text = f"Afirmația că o dronă a provocat un incendiu în {name}"
                 text_en = f"Claim that a drone caused a fire in {name}"
         rows[key] = {
-            "id": ":".join(key), "kind": kind, "county": code if code in COUNTIES else None, "name": name,
+            "id": ":".join(key), "kind": kind,
+            "county": "RO-MH" if kind.startswith("debris-") else code if code in COUNTIES else None, "name": name,
             "text": text, "text_en": text_en,
             "status": "contradicted" if winner == "deny" and direct else status,
             "winner": winner, "direct": direct, "reason": reason, "reason_en": reason_en,
@@ -406,8 +466,32 @@ def assemble_records(records, day, superseded=()):
             **{key: value for key, value in record.items() if key != "evidence"},
             "status": strongest, "checks": checks,
         })
+    finds, debris_facts = [], []
+    for (kind, place), find in rows.items():
+        if kind != "debris-found" or not any(ev["position"] == "support" for ev in find["evidence"]):
+            continue
+        related = [row for (family, name), row in rows.items() if name == place and family.startswith("debris-")]
+        ids = [row["id"] for row in related]
+        if find["status"] == "confirmed" and find["direct"]:
+            ro, en = f"Autoritățile confirmă găsirea unor fragmente în zona {place}.", f"Authorities confirm debris was found in the {place} area."
+        elif find["status"] == "contradicted":
+            ro, en = f"Autoritățile contrazic relatarea despre fragmente găsite în zona {place}.", f"Authorities contradict the report of debris found in the {place} area."
+        else:
+            ro, en = f"Presa relatează găsirea unor fragmente în zona {place}.", f"Media outlets report debris was found in the {place} area."
+        for prefix, unknown_ro, unknown_en in (
+            ("debris-type-", "Natura fragmentelor nu este confirmată oficial.", "The type of debris is not officially confirmed."),
+            ("debris-origin-", "Legătura cu interceptarea balonului nu este confirmată oficial.",
+             "A link to the balloon interception is not officially confirmed."),
+        ):
+            official = [row for row in related if row["kind"].startswith(prefix)
+                        and row["winner"] == "support" and row["direct"]]
+            ro += " " + ("; ".join(row["text"] for row in official) + "." if official else unknown_ro)
+            en += " " + ("; ".join(row["text_en"] for row in official) + "." if official else unknown_en)
+        finds.append({"name": place, "county": NAMES["RO-MH"], "point": DEBRIS_PLACES[place], "claim_ids": ids})
+        debris_facts.append({"text": ro, "text_en": en, "claim_ids": ids})
     return {
-        "day": str(day) if day else None, "narrative": summarize(day, confirmed_alerts, denied_fires) + airspace_facts,
+        "day": str(day) if day else None, "narrative": debris_facts + summarize(day, confirmed_alerts, denied_fires) + airspace_facts,
+        "debris_finds": finds,
         "articles": articles, "claims": list(rows.values()),
         "alert_counties": [row for row in rows.values() if row["kind"] == "alert" and row["winner"] != "deny"],
     }

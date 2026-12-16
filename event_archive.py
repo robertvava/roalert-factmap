@@ -21,6 +21,8 @@ class Event:
         self.end = datetime.fromisoformat(config["end"])
         self.day = self.start.astimezone(LOCAL).date()
         self.keywords = tuple(map(normalize_multilingual, config["keywords"]))
+        self.debris_keywords = tuple(map(normalize_multilingual, config.get("debris_keywords", [])))
+        self.debris_area = tuple(map(normalize_multilingual, config.get("debris_area", [])))
         self.pages = config.get("archive_pages", [])
         self.articles = config.get("archive_articles", [])
         self.trajectories = config.get("trajectories", [])
@@ -33,7 +35,10 @@ class Event:
         return datetime.combine(day, time.min, LOCAL) < self.end and day >= self.day
 
     def matches(self, text):
-        return any(word in normalize_multilingual(text) for word in self.keywords)
+        text = normalize_multilingual(text)
+        return (any(word in text for word in self.keywords)
+                or (any(place in text for place in self.debris_area)
+                    and any(word in text for word in self.debris_keywords)))
 
     def accepts(self, item):
         return (self.includes(item.day, item.published)

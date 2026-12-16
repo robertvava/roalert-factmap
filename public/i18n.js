@@ -26,6 +26,8 @@ const messages = {
   summaryEyebrow: ["02 / SINTEZĂ","02 / SUMMARY"],
   whatWeKnow: ["Ce știm","What we know"],
   eventTracks: ["Cronologia incidentului", "Incident timeline"],
+  debrisFinds: ["Descoperiri de fragmente", "Debris finds"],
+  debrisPin: ["Locul raportat al descoperirii · reper de localitate", "Reported find · locality marker"],
   trackExplanation: ["Liniile leagă zone raportate, nu poziții radar sau trasee exacte. Marcajele sunt la nivel de județ.", "Lines connect reported regions, not radar positions or exact flight paths. Markers are at county level."],
   balloonTrack: ["Balonul {number}", "Balloon {number}"],
   trackAlert: ["Mesaj RO-ALERT", "RO-ALERT issued"],

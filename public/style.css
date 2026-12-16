@@ -55,6 +55,8 @@ small, .map-popup small { display: block; color: var(--muted); font-size: .75rem
 .legend .confirmed { background: #b83828; }
 .legend .unverified { background: #9d6018; }
 .legend .pin { border-radius: 50%; background: #163e36; }
+.legend .debris-symbol, .debris-marker { background: #934b1b; transform: rotate(45deg); }
+.debris-marker { width: 16px; height: 16px; border: 2px solid #fff8dc; border-radius: 3px; box-shadow: 0 1px 3px #442e26; }
 .track-1 { --track-color: #175082; }
 .track-2 { --track-color: #743d80; }
 .track-marker { background: var(--track-color); color: white; border-radius: 12px; text-align: center; font-weight: 750; line-height: 22px; }

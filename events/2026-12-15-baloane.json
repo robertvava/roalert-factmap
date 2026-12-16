@@ -4,6 +4,8 @@
   "title": "RO-ALERT · Incidentele cu baloane din 15 decembrie",
   "title_en": "RO-ALERT · December 15 balloon incidents",
   "keywords": ["ro-alert", "ro alert", "alerta aeriana", "balon meteorologic", "baloane", "dispozitiv aerostatic", "obiect aerian", "balonul", "un balon", "incendiul din maramures", "bubuituri puternice s au auzit in prahova"],
+  "debris_keywords": ["resturi", "fragmente", "fragment", "rachetă", "rachete", "epavă", "debris", "rocket", "missile", "отломки", "ракета", "фрагменти"],
+  "debris_area": ["Mehedinți", "Braniștea", "Cujmir", "Мехединци", "Бранищя"],
   "archive_pages": [
     {"source": "Digi24", "url": "https://www.digi24.ro/cautare?q=balon", "path": "/stiri/.+-[0-9]+$"},
     {"source": "HotNews", "url": "https://hotnews.ro/?s=RO-Alert", "path": "/[^/]+-[0-9]+$"},
@@ -12,8 +14,18 @@
     {"source": "Mediafax", "url": "https://www.mediafax.ro/?s=balon", "path": "/[^/]+/[^/]+-[0-9]+$"},
     {"source": "Adevărul", "url": "https://adevarul.ro/tag/ro-alert", "path": "/stiri-interne/.+\\.html$"},
     {"source": "Libertatea", "url": "https://www.libertatea.ro/stiri", "path": "/stiri/[^/]+-[a-z0-9]+$"},
-    {"source": "MApN", "url": "https://www.mapn.ro/cpresa/index.php", "path": "/cpresa/19522_"},
-    {"source": "IGSU", "url": "https://igsu.ro/comunicate-de-presa"}
+    {"source": "MApN", "url": "https://www.mapn.ro/cpresa/index.php"},
+    {"source": "IGSU", "url": "https://igsu.ro/comunicate-de-presa"},
+    {"source": "ISU Mehedinți", "url": "https://isumh.igsu.ro/comunicate-de-presa"},
+    {"source": "IPJ Mehedinți", "url": "https://mh.politiaromana.ro/ro/stiri-si-media/stiri"},
+    {"source": "Ministerul Public", "url": "https://www.mpublic.ro/ro/justitie/comunicate"},
+    {"source": "MAI", "url": "https://www.mai.gov.ro/category/comunicate-de-presa/", "path": "/[^/]+/$"},
+    {"source": "Actual Mehedinți", "url": "https://www.actualmehedinti.ro/"},
+    {"source": "Digi24", "url": "https://www.digi24.ro/cautare?q=racheta+mehedinti", "path": "/stiri/.+-[0-9]+$"},
+    {"source": "HotNews", "url": "https://hotnews.ro/?s=mehedinti", "path": "/[^/]+-[0-9]+$"},
+    {"source": "G4Media", "url": "https://www.g4media.ro/?s=mehedinti", "path": "/[^/]+\\.html$"},
+    {"source": "Mediafax", "url": "https://www.mediafax.ro/?s=mehedinti", "path": "/[^/]+/[^/]+-[0-9]+$"},
+    {"source": "Adevărul", "url": "https://adevarul.ro/stiri-interne/evenimente", "path": "/stiri-interne/.+\\.html$"}
   ],
   "note": {
     "supersedes": ["lost:RO"],
@@ -53,6 +65,10 @@
     }
   ],
   "archive_articles": [
+    {"source": "Actual Mehedinți", "url": "https://www.actualmehedinti.ro/eveniment/alerta-in-comuna-branistea-o-femeie-a-gasit-in-curtea-casei-posibile-fragmente-de-drona/"},
+    {"source": "Actual Mehedinți", "url": "https://www.actualmehedinti.ro/focus/surse-fragmentele-gasite-in-branistea-ar-proveni-de-la-racheta-care-a-doborat-balonul-meteorologic/"},
+    {"source": "Aktual24", "url": "https://www.aktual24.ro/drona-sau-ce-o-femeie-din-mehedinti-a-descoperit-in-curtea-casei-un-fragment-metalic-bizar-la-cateva-ore-dupa-ce-un-f-16-romanesc-a-doborat-un-presupus-balon-meteorologic/"},
+    {"source": "Gândul", "url": "https://www.gandul.ro/actualitate/imagini-locul-fragmente-balon-doborat-racheta-avioane-mapn-21092324"},
     {"source": "Digi24", "url": "https://www.digi24.ro/stiri/bubuituri-puternice-auzite-in-ploiesti-dupa-mesajul-ro-alert-privind-o-tinta-aeriana-mapn-explica-ce-s-a-intamplat-4081345"},
     {"source": "HotNews", "url": "https://hotnews.ro/mesaje-ro-alert-trimise-in-trei-judete-din-nordul-tarii-a-fost-detectata-o-tinta-aeriana-ce-au-raportat-pilotii-de-pe-f-16-2433293"},
     {"source": "HotNews", "url": "https://hotnews.ro/anuntul-mai-dupa-mesajele-ro-alert-din-7-judete-atentie-informatii-false-care-pot-produce-panica-ce-fake-news-se-propaga-2433368"},

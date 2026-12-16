@@ -122,7 +122,11 @@ function render() {
     const card = node("div", "", "fact");
     card.append(node("p", localized(row, "text")));
     const links = node("div", "", "chips");
-    for (const id of row.claim_ids) links.append(claimLink(byId.get(id), placeName(byId.get(id).name)));
+    for (const id of row.claim_ids) {
+      const claim = byId.get(id);
+      links.append(claimLink(claim, claim.kind.startsWith("debris-")
+        ? localized(claim, "text") : placeName(claim.name)));
+    }
     card.append(links);
     return card;
   });
@@ -156,8 +160,31 @@ function render() {
     return card;
   }));
   renderRecords();
+  renderDebris(byId);
   renderTimelines();
   renderMap();
+}
+
+function debrisDetails(find, byId) {
+  const details = node("div");
+  details.append(node("strong", find.name + " · " + find.county));
+  for (const id of find.claim_ids) {
+    const claim = byId.get(id);
+    const row = node("p", "", "fine");
+    row.append(badge(claim.status), " ", claimLink(claim, localized(claim, "text")));
+    details.append(row);
+  }
+  return details;
+}
+
+function renderDebris(byId) {
+  const finds = dashboard.debris_finds || [];
+  el("debris-panel").hidden = el("debris-legend").hidden = !finds.length;
+  el("debris-list").replaceChildren(...finds.map((find) => {
+    const li = node("li");
+    li.append(debrisDetails(find, byId));
+    return li;
+  }));
 }
 
 function layerVisibility() {
@@ -357,6 +384,14 @@ function renderMap() {
       icon: L.divIcon({className: "marker", html: String(items.length), iconSize: [26, 26], iconAnchor: [13, 13]}),
       title: spot.label, alt: t("articlesFor", {place: spot.label}),
     }).bindPopup(popup).addTo(markers);
+  }
+  const byId = new Map(dashboard.claims.map((row) => [row.id, row]));
+  for (const find of dashboard.debris_finds || []) {
+    L.marker(find.point, {
+      icon: L.divIcon({html: '<div class="debris-marker"></div>',
+        className: "", iconSize: [16, 16]}),
+      title: t("debrisPin") + " · " + find.name, zIndexOffset: 200,
+    }).bindPopup(debrisDetails(find, byId)).addTo(markers);
   }
   renderTracks();
 }

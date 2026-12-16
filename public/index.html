@@ -46,12 +46,17 @@
         <div class="legend">
           <span><i class="confirmed"></i> <span data-i18n="alertConfirmed">Alertă confirmată</span></span><span><i class="unverified"></i> <span data-i18n="reportedDisputed">Raportată / contestată</span></span>
           <span><i class="pin"></i> <span data-i18n="locality">Localitate / punct reprezentativ al județului sau al regiunii</span></span>
+          <span id="debris-legend" hidden><i class="debris-symbol"></i> <span data-i18n="debrisPin">Locul raportat al descoperirii · reper de localitate</span></span>
         </div>
         <p class="fine" data-i18n="mapExplanation">Colorarea unui județ nu indică aria exactă sau starea actuală a avertizării.</p>
       </section>
       <section class="panel narrative" aria-labelledby="summary-title">
         <div class="section-head"><div><div class="eyebrow" data-i18n="summaryEyebrow">02 / SINTEZĂ</div><h2 id="summary-title" data-i18n="whatWeKnow">Ce știm</h2></div></div>
         <div id="narrative"><p data-i18n="collectingReports">Se colectează primele relatări.</p></div>
+        <section id="debris-panel" class="border-info" hidden>
+          <h3 data-i18n="debrisFinds">Descoperiri de fragmente</h3>
+          <ul id="debris-list" class="oblast-status"></ul>
+        </section>
         <section id="event-tracks" class="border-info" hidden>
           <h3 data-i18n="eventTracks">Cronologia incidentului</h3>
           <p class="fine" data-i18n="trackExplanation">Liniile leagă zone raportate, nu poziții radar sau trasee exacte. Marcajele sunt la nivel de județ.</p>

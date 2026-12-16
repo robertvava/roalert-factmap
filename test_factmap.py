@@ -90,6 +90,32 @@ class VerificationTests(unittest.TestCase):
         claim, = assemble([uncertain], DAY)["claims"]
         self.assertEqual((claim["status"], claim["evidence"][0]["position"]), ("unverified", "mention"))
 
+    def test_debris_discovery_does_not_confirm_type_or_interception_link(self):
+        media = article("media", "În Braniștea au fost găsite fragmente. "
+                        "Fragmentele ar proveni de la racheta care a doborât balonul.")
+        result = assemble([media], DAY)
+        self.assertEqual({c["id"]: (c["status"], c["evidence"][0]["position"]) for c in result["claims"]}, {
+            "debris-found:Braniștea": ("unverified", "support"),
+            "debris-type-missile:Braniștea": ("unverified", "mention"),
+            "debris-origin-interception:Braniștea": ("unverified", "mention"),
+        })
+        self.assertEqual(result["debris_finds"][0]["point"], (44.24333, 22.97167))
+        self.assertIn("not officially confirmed", result["narrative"][0]["text_en"])
+        self.assertEqual(result["alert_counties"], [])
+
+    def test_direct_debris_statement_overrides_media_without_inventing_origin(self):
+        media = article("media", "În Braniștea au fost găsite fragmente de rachetă.")
+        official = article("IPJ", "În Braniștea au fost găsite fragmente. Fragmentele nu provin de la o rachetă.",
+                           "official")
+        background = article("MApN", "Un avion a doborât un balon cu o rachetă în zona Cujmir.", "official")
+        result = assemble([media, official, background], DAY)
+        self.assertEqual({c["id"]: c["status"] for c in result["claims"]}, {
+            "debris-found:Braniștea": "confirmed", "debris-type-missile:Braniștea": "contradicted",
+        })
+        self.assertIn("Authorities confirm debris was found", result["narrative"][0]["text_en"])
+        self.assertTrue(relevant("Missile debris found near Braniștea"))
+        self.assertTrue(relevant("Открити са отломки от ракета"))
+
     def test_rss_filters_and_keeps_source_timestamp(self):
         feed = b"""<rss><channel><item><title>Mesaje RO-Alert in Cluj</title>
         <link>https://news.example/alert</link><pubDate>Tue, 15 Dec 2026 19:00:00 GMT</pubDate>
